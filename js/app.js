@@ -1,6 +1,17 @@
-// 화면 전환과 상태. 1단계: 입정 → 심문 → 판결문(HTML)
-import { QUESTIONS, VERDICTS, judge, reasonFor, pickClosing } from './judge.js';
+// 화면 전환과 상태. 입정 → 심문(방청석 반응) → 최후 변론 → 판결문(HTML)
+import {
+  QUESTIONS,
+  REACTIONS,
+  VERDICTS,
+  judge,
+  reasonFor,
+  pickClosing,
+  pickPlea,
+  convertFood,
+} from './judge.js';
 
+const REACTION_MS = 600; // 방청석 반응이 떠 있는 시간
+const PLEA_MS = 1000; // 물건의 최후 변론이 떠 있는 시간
 const NAME_MAX = 20;
 const PRICE_MAX = 99_999_999;
 const PRICE_DIGITS = String(PRICE_MAX).length;
@@ -34,12 +45,15 @@ const el = {
   question: $('#exam-question'),
   answers: $('#exam-answers'),
   choices: [...document.querySelectorAll('.btn-choice')],
+  gallery: $('#gallery'),
+  galleryLine: $('#gallery-line'),
 
   card: $('#card'),
   cardHead: $('#card-head'),
   cardNo: $('#card-no'),
   cardTitle: $('#card-title'),
   cardPrice: $('#card-price'),
+  cardFood: $('#card-food'),
   cardOrder: $('#card-order'),
   cardReason: $('#card-reason'),
   cardClosing: $('#card-closing'),
@@ -49,6 +63,8 @@ const el = {
 
   ceremony: $('#ceremony'),
   ceremonyStamp: $('#ceremony-stamp'),
+  pleaWho: $('#plea-who'),
+  pleaQuote: $('#plea-quote'),
 };
 
 const state = {
@@ -188,8 +204,13 @@ function choose(score) {
   state.answers[state.step] = score;
   el.choices.forEach((button, i) => button.setAttribute('aria-pressed', String(i === score)));
 
-  // 고른 답이 눌린 것을 잠깐 보여 주고 넘어간다. (3단계에서 방청석 반응 0.6초로 바뀐다)
+  // 방청석 반응이 0.6초 뜨고 다음 질문으로 넘어간다.
+  el.galleryLine.textContent = REACTIONS[QUESTIONS[state.step].key][score];
+  el.gallery.dataset.mood = String(score);
+  el.gallery.classList.add('is-on');
+
   window.setTimeout(() => {
+    el.gallery.classList.remove('is-on');
     state.busy = false;
     if (state.step < QUESTIONS.length - 1) {
       state.step += 1;
@@ -197,7 +218,7 @@ function choose(score) {
     } else {
       deliverVerdict();
     }
-  }, reducedMotion.matches ? 0 : 170);
+  }, REACTION_MS);
 }
 
 function goBack() {
@@ -224,12 +245,22 @@ function deliverVerdict() {
     answers: [...state.answers],
     ...result,
     closing: pickClosing(result.verdict),
+    plea: pickPlea(),
     createdAt: now,
   };
 
   renderCard(record);
+  if (reducedMotion.matches) {
+    revealCard(); // 움직임 줄이기 설정이면 연출을 생략한다
+  } else {
+    playCeremony(record);
+  }
+}
+
+function revealCard() {
   show('verdict');
-  playCeremony(record.verdict);
+  replay(el.card, 'is-revealed');
+  el.cardHead.focus({ preventScroll: true });
 }
 
 function renderCard(record) {
@@ -240,6 +271,7 @@ function renderCard(record) {
   el.cardNo.textContent = record.caseNo;
   el.cardTitle.textContent = `${record.item} 구매 청구`;
   el.cardPrice.textContent = `${formatWon(record.price)}원`;
+  el.cardFood.textContent = convertFood(record.price).text;
   el.cardOrder.textContent = verdict.order;
   el.cardReason.textContent = reasonFor(record);
   el.cardClosing.textContent = record.closing;
@@ -249,27 +281,24 @@ function renderCard(record) {
   el.cardStamp.setAttribute('aria-label', `도장: ${verdict.stamp}`);
 }
 
-// 약 1.5초: "판결을 선고합니다"(판사봉) → 도장 → 판결문 카드
-function playCeremony(verdict) {
-  if (reducedMotion.matches) {
-    el.cardHead.focus({ preventScroll: true });
-    return;
-  }
-  el.ceremonyStamp.textContent = VERDICTS[verdict].stamp;
-  el.ceremony.className = 'ceremony';
+// 약 2.5초: 물건의 최후 변론(1초) → "판결을 선고합니다"(판사봉) → 도장 → 판결문 카드
+// 판결문은 막이 걷힐 때 보여 준다. 그 전에는 심문 화면이 막 뒤에 있다.
+function playCeremony(record) {
+  el.pleaWho.textContent = `${record.item}의 최후 변론:`;
+  el.pleaQuote.textContent = `"${record.plea}"`;
+  el.ceremonyStamp.textContent = VERDICTS[record.verdict].stamp;
+  el.ceremony.className = 'ceremony is-plea';
   el.ceremony.hidden = false;
-  void el.ceremony.offsetWidth;
-  el.ceremony.classList.add('is-on');
 
-  window.setTimeout(() => el.ceremony.classList.add('is-stamp'), 660);
+  window.setTimeout(() => el.ceremony.classList.replace('is-plea', 'is-on'), PLEA_MS);
+  window.setTimeout(() => el.ceremony.classList.add('is-stamp'), PLEA_MS + 660);
   window.setTimeout(() => {
     el.ceremony.classList.add('is-out');
-    replay(el.card, 'is-revealed');
-  }, 1180);
+    revealCard();
+  }, PLEA_MS + 1180);
   window.setTimeout(() => {
     el.ceremony.hidden = true;
-    el.cardHead.focus({ preventScroll: true });
-  }, 1500);
+  }, PLEA_MS + 1500);
 }
 
 function retry() {

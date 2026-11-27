@@ -34,6 +34,44 @@ export const QUESTIONS = [
   },
 ];
 
+// 6-1. 방청석 반응: REACTIONS[질문 key][점수]
+export const REACTIONS = {
+  need: ['방청석에서 웃음이 터집니다', '방청석이 고개를 갸웃합니다', '방청석이 숙연해집니다'],
+  duplicate: ['"또?" 하는 소리가 들립니다', '방청석이 수군거립니다', '방청석이 고개를 끄덕입니다'],
+  usage: ['누군가 서랍 닫는 시늉을 합니다', '방청석이 반신반의합니다', '방청석이 감탄합니다'],
+  maturity: ['방청석에서 "헉" 소리가 납니다', '방청석이 술렁입니다', '방청석이 박수를 칩니다'],
+  wallet: ['방청석에서 한숨이 새어 나옵니다', '누군가 실눈을 뜹니다', '방청석이 부러워합니다'],
+};
+
+// 6-2. 치킨 환산: 재판소 기준가. 비싼 단위부터 맞춰 본다.
+const FOOD_UNITS = [
+  { name: '치킨', counter: '마리', price: 20000 },
+  { name: '아메리카노', counter: '잔', price: 4500 },
+  { name: '삼각김밥', counter: '개', price: 1200 },
+];
+
+/** 가격을 먹을 것 단위로 바꾼다. 예: 389000 → "치킨 19.5마리 분량" */
+export function convertFood(price) {
+  const unit = FOOD_UNITS.find((u) => price >= u.price) ?? FOOD_UNITS[FOOD_UNITS.length - 1];
+  // 소수 첫째 자리까지. 정수 계산으로 반올림해 19.45가 19.4로 깎이지 않게 한다.
+  const amount = Math.round((price * 10) / unit.price) / 10;
+  const shown = amount.toLocaleString('ko-KR', { maximumFractionDigits: 1 });
+  return { name: unit.name, amount, text: `${unit.name} ${shown}${unit.counter} 분량` };
+}
+
+// 6-3. 물건의 최후 변론
+export const LAST_PLEAS = [
+  '저 진짜 매일 쓰일 자신 있습니다.',
+  '서랍만은 안 됩니다, 재판장님.',
+  '저는 그저 장바구니에 담겼을 뿐입니다.',
+  '할인은 오늘까지입니다. 참고만 해 주십시오.',
+  '피고가 먼저 저를 검색했습니다.',
+];
+
+export function pickPlea(random = Math.random) {
+  return LAST_PLEAS[Math.floor(random() * LAST_PLEAS.length)];
+}
+
 export const VERDICTS = {
   allow: {
     name: '구매 허가',

@@ -379,6 +379,99 @@ button { cursor: pointer; touch-action: manipulation; }
   to { opacity: 1; transform: none; }
 }
 
+/* ───────── 6-1. 방청석 반응 ───────── */
+
+.gallery {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  z-index: 6;
+  width: min(100%, 480px);
+  padding: 34px var(--gutter) 0;
+  background: linear-gradient(to top, var(--paper) 64%, rgba(246, 241, 231, 0));
+  transform: translate(-50%, 105%);
+  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+  pointer-events: none;
+}
+.gallery.is-on { transform: translate(-50%, 0); }
+
+.gallery-line {
+  position: relative;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 17px;
+  font-weight: 700;
+  text-align: center;
+}
+.gallery-line::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  background: var(--ink);
+  transform: rotate(45deg);
+}
+
+/* 방청객 5명의 뒷모습: 어깨 + 뒤통수 */
+.gallery-heads {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  height: 60px;
+  padding: 0 6px;
+  margin-bottom: env(safe-area-inset-bottom, 0px);
+}
+.gallery-heads i {
+  position: relative;
+  width: 50px;
+  height: 22px;
+  border: 2px solid var(--ink);
+  border-bottom: 0;
+  border-radius: 22px 22px 0 0;
+  background: var(--navy);
+  transform-origin: 50% 100%;
+}
+.gallery-heads i::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  width: 26px;
+  height: 26px;
+  margin: 0 0 -5px -13px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: inherit;
+}
+.gallery-heads i:nth-child(even) { height: 26px; background: var(--wood); }
+.gallery-heads i:nth-child(3) { height: 19px; }
+
+/* 0점: 들썩임(웃음·한숨) / 1점: 갸웃 / 2점: 폴짝(끄덕임·박수) */
+.gallery.is-on[data-mood="0"] i { animation: crowd-shake 0.2s linear 0.1s 2; }
+.gallery.is-on[data-mood="1"] i { animation: crowd-tilt 0.44s ease-in-out 0.1s; }
+.gallery.is-on[data-mood="2"] i { animation: crowd-hop 0.22s ease-out 0.1s 2; }
+.gallery.is-on .gallery-heads i:nth-child(even) { animation-delay: 0.17s; }
+
+@keyframes crowd-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+@keyframes crowd-tilt {
+  0%, 100% { transform: rotate(0deg); }
+  30% { transform: rotate(-9deg); }
+  70% { transform: rotate(9deg); }
+}
+@keyframes crowd-hop {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
 /* ───────── 3-3. 판결문 카드 ───────── */
 
 .screen-verdict { padding: 22px 16px calc(var(--dock-space) + 22px); }
@@ -458,6 +551,7 @@ button { cursor: pointer; touch-action: manipulation; }
 }
 .card-date { font-size: 15px; }
 .card-date span { margin-right: 8px; color: var(--wood); font-size: 14px; font-weight: 700; }
+.card-note { margin-top: 12px; color: var(--ink-soft); font-size: 12px; text-align: center; }
 
 /* 도장 */
 .stamp {
@@ -498,19 +592,92 @@ button { cursor: pointer; touch-action: manipulation; }
   gap: 26px;
   background: var(--navy);
   color: var(--paper);
-  opacity: 0;
+  animation: fade-in 0.16s ease;
 }
-.ceremony.is-on { animation: fade-in 0.16s ease forwards; }
-.ceremony.is-on.is-out { animation: fade-out 0.32s ease forwards; }
+.ceremony.is-out { animation: fade-out 0.32s ease forwards; }
+
+/* 변론 중에는 선고를, 선고 중에는 변론을 숨긴다 */
+.ceremony.is-plea .sentence,
+.ceremony:not(.is-plea) .plea { display: none; }
+.sentence { display: grid; justify-items: center; gap: 26px; }
 
 .ceremony-text {
-  font-family: var(--serif);
   font-size: 26px;
-  font-weight: 700;
+  font-weight: 800;
   letter-spacing: 2px;
   transition: opacity 0.15s ease;
 }
 .ceremony.is-on .ceremony-text { animation: rise-in 0.3s ease both; }
+
+/* 6-3. 물건의 최후 변론: 피고석의 상자 */
+.plea {
+  display: grid;
+  justify-items: center;
+  gap: 26px;
+  max-width: 360px;
+  padding: 0 26px;
+  text-align: center;
+  animation: rise-in 0.24s ease both;
+}
+.plea-text { font-size: 21px; font-weight: 800; line-height: 1.45; }
+.plea-who {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--paper-soft);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+.parcel {
+  position: relative;
+  width: 104px;
+  height: 88px;
+  border: 3px solid var(--paper);
+  border-radius: 8px;
+  background: var(--wood);
+  transform-origin: 50% 100%;
+  animation: parcel-plead 0.3s ease-in-out infinite alternate;
+}
+/* 테이프 */
+.parcel::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 20px;
+  height: 24px;
+  margin-left: -10px;
+  border-radius: 0 0 3px 3px;
+  background: var(--paper);
+  opacity: 0.85;
+}
+/* 울상인 입 */
+.parcel::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 62px;
+  width: 16px;
+  height: 8px;
+  margin-left: -8px;
+  border: 3px solid var(--paper);
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+}
+.parcel i {
+  position: absolute;
+  top: 40px;
+  width: 10px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--paper);
+}
+.parcel i:first-child { left: 26px; }
+.parcel i:last-child { right: 26px; }
+@keyframes parcel-plead {
+  from { transform: rotate(-5deg); }
+  to { transform: rotate(5deg) translateY(-4px); }
+}
 
 /* 판사봉 */
 .gavel-stage { position: relative; width: 200px; height: 140px; transition: opacity 0.15s ease; }
