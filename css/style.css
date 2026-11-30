@@ -189,6 +189,7 @@ button { cursor: pointer; touch-action: manipulation; }
   font-size: 15px;
   letter-spacing: 0.5px;
 }
+.subtitle span { display: block; } /* 추궁은 두 줄로 끊어 읽힌다 */
 
 .filing {
   display: flex;
