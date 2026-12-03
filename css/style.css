@@ -366,8 +366,16 @@ button { cursor: pointer; touch-action: manipulation; }
   background: radial-gradient(circle, var(--stamp) 0 45%, var(--paper) 48%);
 }
 
-.bench.is-enter { animation: bench-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.answers.is-enter .btn-choice { animation: rise-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+/* 답을 고르면: 고른 답만 맨 윗자리로 올라가고 나머지는 물러난다 */
+.answers.is-answered .btn-choice {
+  pointer-events: none;
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.12s ease;
+}
+.answers.is-answered .btn-choice[aria-pressed="false"] { opacity: 0; }
+.answers.is-answered .btn-choice[aria-pressed="true"] { transform: translateY(var(--lift, 0px)); }
+
+.bench.is-enter { animation: bench-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.answers.is-enter .btn-choice { animation: rise-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
 .answers.is-enter .btn-choice:nth-of-type(2) { animation-delay: 0.04s; }
 .answers.is-enter .btn-choice:nth-of-type(3) { animation-delay: 0.08s; }
 
@@ -678,6 +686,27 @@ button { cursor: pointer; touch-action: manipulation; }
 @keyframes parcel-plead {
   from { transform: rotate(-5deg); }
   to { transform: rotate(5deg) translateY(-4px); }
+}
+/* 변론이 떠 있을 남은 시간 */
+.plea-timer {
+  display: block;
+  width: 120px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(246, 241, 231, 0.24);
+  overflow: hidden;
+}
+.plea-timer::after {
+  content: "";
+  display: block;
+  height: 100%;
+  background: var(--paper);
+  transform-origin: 0 50%;
+  animation: plea-countdown var(--plea-ms, 2600ms) linear forwards;
+}
+@keyframes plea-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
 }
 
 /* 판사봉 */

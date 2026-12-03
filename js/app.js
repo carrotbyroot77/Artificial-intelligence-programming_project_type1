@@ -10,8 +10,9 @@ import {
   convertFood,
 } from './judge.js';
 
-const REACTION_MS = 600; // 방청석 반응이 떠 있는 시간
-const PLEA_MS = 1000; // 물건의 최후 변론이 떠 있는 시간
+const REACTION_MS = 1100; // 방청석 반응이 떠 있는 시간
+const PLEA_MS = 2600; // 물건의 최후 변론이 떠 있는 시간
+const SKIP_GUARD_MS = 250; // 연달아 누른 손가락이 연출을 곧바로 넘기지 않게 막는 시간
 const NAME_MAX = 20;
 const PRICE_MAX = 99_999_999;
 const PRICE_DIGITS = String(PRICE_MAX).length;
@@ -75,7 +76,10 @@ const state = {
   seq: 0, // 사건 순번. 4단계에서 저장소(salmal.v1)로 옮긴다.
   touched: { name: false, price: false },
   priceBadChar: false,
-  busy: false,
+  phase: 'asking', // asking(답을 기다림) → reacting(방청석 반응) → sentencing(변론·선고)
+  reactionTimer: null,
+  pleaTimer: null,
+  skipAt: 0, // 이 시각 뒤에 누른 것만 "넘기기"로 친다
 };
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -165,7 +169,7 @@ function startTrial(event) {
   state.price = readPrice();
   state.answers = QUESTIONS.map(() => null);
   state.step = 0;
-  state.busy = false;
+  state.phase = 'asking';
   el.examCase.textContent = `${state.item} 구매 청구 · ${formatWon(state.price)}원`;
   show('exam');
   renderQuestion();
@@ -189,9 +193,11 @@ function renderQuestion() {
   });
   el.tag.textContent = question.label;
   el.question.textContent = question.text;
+  el.answers.classList.remove('is-answered');
   el.choices.forEach((button, score) => {
     button.textContent = question.options[score];
     button.setAttribute('aria-pressed', String(state.answers[state.step] === score));
+    button.style.removeProperty('--lift');
   });
   replay(el.bench, 'is-enter');
   replay(el.answers, 'is-enter');
@@ -199,30 +205,60 @@ function renderQuestion() {
 }
 
 function choose(score) {
-  if (state.busy) return;
-  state.busy = true;
+  if (state.phase !== 'asking') return;
+  state.phase = 'reacting';
   state.answers[state.step] = score;
   el.choices.forEach((button, i) => button.setAttribute('aria-pressed', String(i === score)));
 
-  // 방청석 반응이 0.6초 뜨고 다음 질문으로 넘어간다.
+  // 고른 답만 남겨 맨 윗자리로 올리고, 비워진 아래쪽에 방청석 반응을 띄운다.
+  const chosen = el.choices[score];
+  el.answers.classList.remove('is-enter');
+  chosen.style.setProperty('--lift', `${el.choices[0].offsetTop - chosen.offsetTop}px`);
+  el.answers.classList.add('is-answered');
+
   el.galleryLine.textContent = REACTIONS[QUESTIONS[state.step].key][score];
   el.gallery.dataset.mood = String(score);
   el.gallery.classList.add('is-on');
 
-  window.setTimeout(() => {
-    el.gallery.classList.remove('is-on');
-    state.busy = false;
-    if (state.step < QUESTIONS.length - 1) {
-      state.step += 1;
-      renderQuestion();
-    } else {
-      deliverVerdict();
-    }
-  }, REACTION_MS);
+  state.skipAt = performance.now() + SKIP_GUARD_MS;
+  state.reactionTimer = window.setTimeout(advance, REACTION_MS);
+}
+
+function endReaction() {
+  window.clearTimeout(state.reactionTimer);
+  state.reactionTimer = null;
+  el.gallery.classList.remove('is-on');
+}
+
+// 반응이 끝났거나 화면을 눌러 넘겼을 때
+function advance() {
+  if (state.phase !== 'reacting') return;
+  endReaction();
+  if (state.step < QUESTIONS.length - 1) {
+    state.phase = 'asking';
+    state.step += 1;
+    renderQuestion();
+  } else {
+    deliverVerdict();
+  }
+}
+
+function skipReaction(event) {
+  if (state.phase !== 'reacting') return;
+  if (event.target.closest('.exam-top')) return; // [이전]은 넘기지 않고 답을 물린다
+  if (performance.now() < state.skipAt) return;
+  advance();
 }
 
 function goBack() {
-  if (state.busy) return;
+  if (state.phase === 'reacting') {
+    // 방금 고른 답을 물리고 같은 질문에서 다시 고른다.
+    endReaction();
+    state.phase = 'asking';
+    renderQuestion();
+    return;
+  }
+  if (state.phase !== 'asking') return;
   if (state.step === 0) {
     show('entry');
     return;
@@ -234,6 +270,7 @@ function goBack() {
 /* ───────── 판결 ───────── */
 
 function deliverVerdict() {
+  state.phase = 'sentencing';
   const result = judge(state.answers);
   const now = new Date();
   state.seq += 1;
@@ -281,24 +318,41 @@ function renderCard(record) {
   el.cardStamp.setAttribute('aria-label', `도장: ${verdict.stamp}`);
 }
 
-// 약 2.5초: 물건의 최후 변론(1초) → "판결을 선고합니다"(판사봉) → 도장 → 판결문 카드
+// 약 4초: 물건의 최후 변론(약 2.6초, 누르면 넘어감) → 선고(약 1.5초)
 // 판결문은 막이 걷힐 때 보여 준다. 그 전에는 심문 화면이 막 뒤에 있다.
 function playCeremony(record) {
   el.pleaWho.textContent = `${record.item}의 최후 변론:`;
   el.pleaQuote.textContent = `"${record.plea}"`;
   el.ceremonyStamp.textContent = VERDICTS[record.verdict].stamp;
+  el.ceremony.style.setProperty('--plea-ms', `${PLEA_MS}ms`); // 남은 시간 막대와 맞춘다
   el.ceremony.className = 'ceremony is-plea';
   el.ceremony.hidden = false;
 
-  window.setTimeout(() => el.ceremony.classList.replace('is-plea', 'is-on'), PLEA_MS);
-  window.setTimeout(() => el.ceremony.classList.add('is-stamp'), PLEA_MS + 660);
+  state.skipAt = performance.now() + SKIP_GUARD_MS;
+  state.pleaTimer = window.setTimeout(pronounce, PLEA_MS);
+}
+
+// "판결을 선고합니다"(판사봉) → 도장 → 판결문 카드
+function pronounce() {
+  if (state.pleaTimer === null) return;
+  window.clearTimeout(state.pleaTimer);
+  state.pleaTimer = null;
+
+  el.ceremony.classList.replace('is-plea', 'is-on');
+  window.setTimeout(() => el.ceremony.classList.add('is-stamp'), 660);
   window.setTimeout(() => {
     el.ceremony.classList.add('is-out');
     revealCard();
-  }, PLEA_MS + 1180);
+  }, 1180);
   window.setTimeout(() => {
     el.ceremony.hidden = true;
-  }, PLEA_MS + 1500);
+  }, 1500);
+}
+
+// 변론이 떠 있는 동안 화면을 누르면 기다리지 않고 선고로 넘어간다.
+function skipPlea() {
+  if (state.pleaTimer === null || performance.now() < state.skipAt) return;
+  pronounce();
 }
 
 function retry() {
@@ -336,6 +390,11 @@ el.form.addEventListener('submit', startTrial);
 el.back.addEventListener('click', goBack);
 el.choices.forEach((button) => {
   button.addEventListener('click', () => choose(Number(button.dataset.score)));
+});
+screens.exam.addEventListener('click', skipReaction);
+el.ceremony.addEventListener('click', skipPlea);
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' || event.key === ' ' || event.key === 'Escape') skipPlea();
 });
 el.again.addEventListener('click', retry);
 
