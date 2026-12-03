@@ -147,24 +147,46 @@ button { cursor: pointer; touch-action: manipulation; }
   color: var(--paper);
   overflow: visible;
 }
+/* 저울: 가격이 없으면 살랑살랑 흔들리고(--sway), 가격을 적으면 그 값만큼 기운다.
+   기울기(--lean)와 접시 위치(--drop, --pull)는 app.js가 가격으로 계산해 넣는다. */
+@property --sway {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 6;
+}
+.scales {
+  --sway: 6; /* 흔들리는 폭(도) */
+  transition: --sway 0.6s ease;
+}
+.scales.is-weighed { --sway: 1.2; }
 .scales-beam {
   transform-origin: 60px 22px;
+  rotate: var(--lean, 0deg);
+  transition: rotate 0.7s cubic-bezier(0.3, 1.7, 0.45, 1);
   animation: scales-beam 2.6s ease-in-out infinite alternate;
 }
-.scales-pan--buy { animation: scales-pan-a 2.6s ease-in-out infinite alternate; }
-.scales-pan--keep { animation: scales-pan-b 2.6s ease-in-out infinite alternate; }
+.scales-pan { transition: translate 0.7s cubic-bezier(0.3, 1.7, 0.45, 1); }
+.scales-pan--buy {
+  translate: var(--pull, 0px) calc(var(--drop, 0px) * -1);
+  animation: scales-pan-a 2.6s ease-in-out infinite alternate;
+}
+.scales-pan--keep {
+  translate: calc(var(--pull, 0px) * -1) var(--drop, 0px);
+  animation: scales-pan-b 2.6s ease-in-out infinite alternate;
+}
 
+/* 접시는 저울대 끝(중심에서 38)을 따라 오르내린다: 38 × sin(1도) ≈ 0.66 */
 @keyframes scales-beam {
-  from { transform: rotate(-6deg); }
-  to { transform: rotate(6deg); }
+  from { transform: rotate(calc(var(--sway) * -1deg)); }
+  to { transform: rotate(calc(var(--sway) * 1deg)); }
 }
 @keyframes scales-pan-a {
-  from { transform: translateY(4px); }
-  to { transform: translateY(-4px); }
+  from { transform: translateY(calc(var(--sway) * 0.66px)); }
+  to { transform: translateY(calc(var(--sway) * -0.66px)); }
 }
 @keyframes scales-pan-b {
-  from { transform: translateY(-4px); }
-  to { transform: translateY(4px); }
+  from { transform: translateY(calc(var(--sway) * -0.66px)); }
+  to { transform: translateY(calc(var(--sway) * 0.66px)); }
 }
 
 /* 현판 */

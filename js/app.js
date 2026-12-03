@@ -22,6 +22,11 @@ const PRICE_DIGITS = String(PRICE_MAX).length;
 const EXAMPLE = { item: '무선 헤드폰', price: 389000 };
 const ERR_NAME = '이름도 없는 물건은 못 삽니다';
 const ERR_PRICE = '얼버무리지 말고 숫자로 대십시오';
+// 입정 화면의 저울: 이 가격에서 수평, 10배마다 8도씩, 최대 16도까지 기운다
+const SCALES_LEVEL_PRICE = 20_000; // 재판소 기준가: 치킨 1마리
+const SCALES_DEG_PER_TENFOLD = 8;
+const SCALES_MAX_DEG = 16;
+const SCALES_ARM = 38; // 저울대 중심에서 접시 줄까지의 길이(SVG 단위)
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -39,6 +44,7 @@ const el = {
   errPrice: $('#err-price'),
   start: $('#btn-start'),
   example: $('#btn-example'),
+  scales: $('.scales'),
 
   back: $('#btn-back'),
   progress: $('#exam-progress'),
@@ -124,6 +130,21 @@ function renderEntry() {
   el.name.setAttribute('aria-invalid', String(nameError));
   el.price.setAttribute('aria-invalid', String(priceError));
   el.start.setAttribute('aria-disabled', String(!(nameOk && priceOk)));
+  renderScales(priceOk ? readPrice() : 0);
+}
+
+// 가격만큼 저울이 기운다. 싸면 살까(장바구니) 쪽이, 비싸면 말까(동전) 쪽이 내려간다.
+// 꾸밈일 뿐이고 판결(judge)과는 무관하다.
+function renderScales(price) {
+  const weighed = price > 0;
+  const raw = weighed ? Math.log10(price / SCALES_LEVEL_PRICE) * SCALES_DEG_PER_TENFOLD : 0;
+  const deg = Math.max(-SCALES_MAX_DEG, Math.min(SCALES_MAX_DEG, raw));
+  const rad = (deg * Math.PI) / 180;
+
+  el.scales.classList.toggle('is-weighed', weighed);
+  el.scales.style.setProperty('--lean', `${deg.toFixed(2)}deg`);
+  el.scales.style.setProperty('--drop', `${(SCALES_ARM * Math.sin(rad)).toFixed(2)}px`);
+  el.scales.style.setProperty('--pull', `${(SCALES_ARM * (1 - Math.cos(rad))).toFixed(2)}px`);
 }
 
 // 숫자만 남기고 천 단위 쉼표를 넣는다. 커서는 숫자 기준으로 제자리에 둔다.
