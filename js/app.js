@@ -17,8 +17,8 @@ const NAME_MAX = 20;
 const PRICE_MAX = 99_999_999;
 const PRICE_DIGITS = String(PRICE_MAX).length;
 const EXAMPLE = { item: '무선 헤드폰', price: 389000 };
-const ERR_NAME = '물건 이름을 적어 주십시오';
-const ERR_PRICE = '가격은 숫자로 적어 주십시오';
+const ERR_NAME = '이름도 없는 물건은 못 삽니다';
+const ERR_PRICE = '얼버무리지 말고 숫자로 대십시오';
 
 const $ = (selector) => document.querySelector(selector);
 
