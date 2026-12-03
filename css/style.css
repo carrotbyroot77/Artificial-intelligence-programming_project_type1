@@ -435,7 +435,7 @@ button { cursor: pointer; touch-action: manipulation; }
   padding: 0 6px;
   margin-bottom: env(safe-area-inset-bottom, 0px);
 }
-.gallery-heads i {
+.heads i {
   position: relative;
   width: 50px;
   height: 22px;
@@ -445,7 +445,7 @@ button { cursor: pointer; touch-action: manipulation; }
   background: var(--navy);
   transform-origin: 50% 100%;
 }
-.gallery-heads i::before {
+.heads i::before {
   content: "";
   position: absolute;
   left: 50%;
@@ -457,8 +457,11 @@ button { cursor: pointer; touch-action: manipulation; }
   border-radius: 50%;
   background: inherit;
 }
-.gallery-heads i:nth-child(even) { height: 26px; background: var(--wood); }
-.gallery-heads i:nth-child(3) { height: 19px; }
+.heads i:nth-child(even) { height: 26px; background: var(--wood); }
+.heads i:nth-child(3) { height: 19px; }
+/* 남색 막 위에서는 종이색 테두리 */
+.heads--light i,
+.heads--light i::before { border-color: var(--paper); }
 
 /* 0점: 들썩임(웃음·한숨) / 1점: 갸웃 / 2점: 폴짝(끄덕임·박수) */
 .gallery.is-on[data-mood="0"] i { animation: crowd-shake 0.2s linear 0.1s 2; }
@@ -579,7 +582,7 @@ button { cursor: pointer; touch-action: manipulation; }
   font-weight: 900;
   line-height: 1;
   opacity: 0.92;
-  transform: rotate(-12deg);
+  transform: rotate(var(--tilt, -12deg));
 }
 .stamp::before {
   content: "";
@@ -616,7 +619,7 @@ button { cursor: pointer; touch-action: manipulation; }
   letter-spacing: 2px;
   transition: opacity 0.15s ease;
 }
-.ceremony.is-on .ceremony-text { animation: rise-in 0.3s ease both; }
+.ceremony.is-on .ceremony-text { animation: rise-in 0.3s ease backwards; }
 
 /* 6-3. 물건의 최후 변론: 피고석의 상자 */
 .plea {
@@ -795,15 +798,190 @@ button { cursor: pointer; touch-action: manipulation; }
   opacity: 0;
 }
 .ceremony.is-stamp .stamp--big { animation: stamp-slam 0.3s cubic-bezier(0.3, 0, 0.2, 1) forwards; }
+/* 도장이 찍히면 판사봉과 선고 문구는 뒤로 물러난다 */
 .ceremony.is-stamp .gavel-stage,
-.ceremony.is-stamp .ceremony-text { opacity: 0.16; }
+.ceremony.is-stamp .ceremony-text { opacity: 0.1; }
 
 @keyframes stamp-slam {
-  0% { opacity: 0; transform: rotate(-12deg) scale(2.7); }
-  60% { opacity: 1; transform: rotate(-12deg) scale(0.92); }
-  80% { opacity: 1; transform: rotate(-12deg) scale(1.04); }
-  100% { opacity: 1; transform: rotate(-12deg) scale(1); }
+  0% { opacity: 0; transform: rotate(var(--tilt, -12deg)) scale(2.7); }
+  60% { opacity: 1; transform: rotate(var(--tilt, -12deg)) scale(0.92); }
+  80% { opacity: 1; transform: rotate(var(--tilt, -12deg)) scale(1.04); }
+  100% { opacity: 1; transform: rotate(var(--tilt, -12deg)) scale(1); }
 }
+
+/* ───────── 판결별 분위기(PLAN.md 3-3의 표) ───────── */
+
+[data-verdict="allow"] { --mood: var(--navy); --tilt: -10deg; }
+[data-verdict="hold"] { --mood: var(--wood); --tilt: -18deg; }
+[data-verdict="reject"] { --mood: var(--stamp); --tilt: 8deg; }
+
+/* 카드 색: 위쪽 띠와 제목 밑줄 */
+.card[data-verdict] { border-top: 10px solid var(--mood); }
+.card[data-verdict] .card-head { border-bottom-color: var(--mood); }
+
+/* 도장 모양: 보류는 아직 굳지 않은 점선, 기각은 두 번 찍힌 자국 */
+[data-verdict="hold"] .stamp::before { border-style: dashed; }
+.card[data-verdict="hold"] .stamp { opacity: 0.82; }
+.card[data-verdict="reject"] .stamp { --size: 96px; }
+[data-verdict="reject"] .stamp::after {
+  content: "";
+  position: absolute;
+  inset: calc(var(--size) * -0.05);
+  border: calc(var(--size) * 0.03) solid var(--stamp);
+  border-radius: 50%;
+  opacity: 0.28;
+  transform: translate(6%, 4%);
+}
+
+/* 청구 금액 표시: 허가는 동그라미, 보류는 점선 밑줄, 기각은 줄 긋기 */
+.price-mark { position: relative; display: inline-block; }
+.price-mark::after { content: ""; position: absolute; pointer-events: none; }
+.card[data-verdict="allow"] .price-mark::after {
+  inset: -5px -12px;
+  border: 2.5px solid var(--stamp);
+  border-radius: 50%;
+  transform: rotate(-3deg);
+}
+.card[data-verdict="hold"] .price-mark::after {
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  border-bottom: 2.5px dashed var(--wood);
+}
+.card[data-verdict="reject"] .price-mark::after {
+  left: -6px;
+  right: -6px;
+  top: 50%;
+  height: 3px;
+  margin-top: -1px;
+  border-radius: 2px;
+  background: var(--stamp);
+  transform: rotate(-4deg);
+}
+/* 펜으로 긋듯 왼쪽부터 나타난다 */
+.card.is-revealed .price-mark::after { animation: mark-in 0.3s ease-out 0.5s backwards; }
+@keyframes mark-in {
+  from { clip-path: inset(-8px 100% -8px -8px); }
+  to { clip-path: inset(-8px); }
+}
+
+/* 카드 등장: 허가는 통 튀고, 보류는 흔들리다 멈추고, 기각은 쿵 떨어진다 */
+.card[data-verdict="hold"] { transform-origin: 50% 0; }
+.card[data-verdict="allow"].is-revealed { animation: card-pop 0.44s cubic-bezier(0.2, 1.4, 0.4, 1) backwards; }
+.card[data-verdict="hold"].is-revealed { animation: card-sway 0.7s ease-out backwards; }
+.card[data-verdict="reject"].is-revealed { animation: card-drop 0.4s ease-in backwards; }
+@keyframes card-pop {
+  from { opacity: 0; transform: translateY(24px) scale(0.92); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes card-sway {
+  0% { opacity: 0; transform: translateY(16px) rotate(-3deg); }
+  35% { opacity: 1; transform: rotate(2deg); }
+  65% { transform: rotate(-1deg); }
+  100% { transform: none; }
+}
+@keyframes card-drop {
+  0% { opacity: 0; transform: translateY(-46px); }
+  60% { opacity: 1; transform: translateY(0); }
+  76% { transform: translateY(-7px); }
+  100% { transform: none; }
+}
+
+/* 도장 뒤의 무늬 */
+.ceremony-burst {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 300px;
+  height: 300px;
+  margin: -150px 0 0 -150px;
+  opacity: 0;
+  pointer-events: none;
+}
+/* 허가: 햇살이 퍼진다 */
+.ceremony.is-stamp[data-verdict="allow"] .ceremony-burst {
+  background: repeating-conic-gradient(rgba(246, 241, 231, 0.55) 0 7deg, transparent 7deg 22.5deg);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 64%, #000 66%, #000 97%, transparent 100%);
+  mask: radial-gradient(circle closest-side, transparent 64%, #000 66%, #000 97%, transparent 100%);
+  animation: burst-in 0.3s ease-out 0.18s forwards, spin 10s linear infinite;
+}
+/* 보류: 시계처럼 째깍거리는 점선 */
+.ceremony.is-stamp[data-verdict="hold"] .ceremony-burst {
+  width: 236px;
+  height: 236px;
+  margin: -118px 0 0 -118px;
+  border: 4px dashed var(--paper-soft);
+  border-radius: 50%;
+  animation: burst-in 0.2s ease-out forwards, spin 1.2s steps(12) infinite;
+}
+/* 기각: 붉은 충격 고리 */
+.ceremony.is-stamp[data-verdict="reject"] .ceremony-burst {
+  width: 200px;
+  height: 200px;
+  margin: -100px 0 0 -100px;
+  border: 7px solid var(--stamp);
+  border-radius: 50%;
+  animation: shock 0.5s ease-out 0.1s both;
+}
+@keyframes burst-in {
+  from { opacity: 0; scale: 0.7; }
+  to { opacity: 1; scale: 1; }
+}
+@keyframes spin { to { rotate: 360deg; } }
+@keyframes shock {
+  from { opacity: 0.95; scale: 0.7; }
+  to { opacity: 0; scale: 2.6; }
+}
+
+/* 도장 찍는 방식: 보류는 찍을까 말까 망설이고, 기각은 크게 내려찍는다 */
+.ceremony.is-stamp[data-verdict="hold"] .stamp--big { animation: stamp-hesitate 0.95s ease-in-out forwards; }
+.ceremony.is-stamp[data-verdict="reject"] .stamp--big {
+  animation: stamp-smash 0.34s cubic-bezier(0.5, 0, 0.9, 0.5) forwards, quake 0.36s linear 0.12s;
+}
+.ceremony.is-stamp[data-verdict="reject"] .sentence { animation: quake 0.36s linear 0.12s; }
+@keyframes stamp-hesitate {
+  0% { opacity: 0; transform: rotate(-4deg) scale(2.2); }
+  18% { opacity: 0.9; transform: rotate(-4deg) scale(1.5); }
+  38% { opacity: 0.9; transform: rotate(-22deg) scale(1.62); }
+  58% { opacity: 0.9; transform: rotate(-9deg) scale(1.5); }
+  84% { opacity: 1; transform: rotate(var(--tilt)) scale(0.96); }
+  100% { opacity: 1; transform: rotate(var(--tilt)) scale(1); }
+}
+@keyframes stamp-smash {
+  0% { opacity: 0; transform: rotate(var(--tilt)) scale(3.6); }
+  40% { opacity: 1; transform: rotate(var(--tilt)) scale(0.86); }
+  60% { opacity: 1; transform: rotate(var(--tilt)) scale(1.08); }
+  100% { opacity: 1; transform: rotate(var(--tilt)) scale(1); }
+}
+@keyframes quake {
+  0%, 100% { translate: 0 0; }
+  20% { translate: -7px 5px; }
+  40% { translate: 6px -4px; }
+  60% { translate: -5px -3px; }
+  80% { translate: 4px 3px; }
+}
+
+/* 판결을 들은 방청객: 도장이 찍힐 때 막 아래에서 올라온다 */
+.ceremony-crowd {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  width: min(100%, 480px);
+  height: 64px;
+  padding: 0 26px;
+  translate: -50% 120%;
+  transition: translate 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.ceremony.is-stamp .ceremony-crowd { translate: -50% 0; }
+.ceremony.is-stamp[data-verdict="allow"] .heads i { animation: crowd-hop 0.34s ease-out 0.25s infinite; }
+.ceremony.is-stamp[data-verdict="allow"] .heads i:nth-child(even) { animation-delay: 0.42s; }
+.ceremony.is-stamp[data-verdict="hold"] .heads i { animation: crowd-tilt 0.7s ease-in-out 0.25s infinite; }
+.ceremony.is-stamp[data-verdict="hold"] .heads i:nth-child(even) { animation-direction: reverse; }
+.ceremony.is-stamp[data-verdict="reject"] .heads i { animation: crowd-bow 0.4s ease-in 0.3s forwards; }
+@keyframes crowd-bow { to { transform: translateY(18px); } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
 

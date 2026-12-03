@@ -13,6 +13,9 @@ import {
 const REACTION_MS = 1100; // 방청석 반응이 떠 있는 시간
 const PLEA_MS = 2600; // 물건의 최후 변론이 떠 있는 시간
 const SKIP_GUARD_MS = 250; // 연달아 누른 손가락이 연출을 곧바로 넘기지 않게 막는 시간
+const GAVEL_MS = 660; // "판결을 선고합니다"와 판사봉
+const STAMP_MS = { allow: 760, hold: 1100, reject: 820 }; // 도장 찍는 시간(보류는 망설인다)
+const CURTAIN_MS = 320; // 막이 걷히는 시간
 const NAME_MAX = 20;
 const PRICE_MAX = 99_999_999;
 const PRICE_DIGITS = String(PRICE_MAX).length;
@@ -325,6 +328,7 @@ function playCeremony(record) {
   el.pleaQuote.textContent = `"${record.plea}"`;
   el.ceremonyStamp.textContent = VERDICTS[record.verdict].stamp;
   el.ceremony.style.setProperty('--plea-ms', `${PLEA_MS}ms`); // 남은 시간 막대와 맞춘다
+  el.ceremony.dataset.verdict = record.verdict; // 도장이 찍힐 때부터 판결별 분위기가 드러난다
   el.ceremony.className = 'ceremony is-plea';
   el.ceremony.hidden = false;
 
@@ -338,15 +342,16 @@ function pronounce() {
   window.clearTimeout(state.pleaTimer);
   state.pleaTimer = null;
 
+  const stampEnd = GAVEL_MS + STAMP_MS[el.ceremony.dataset.verdict];
   el.ceremony.classList.replace('is-plea', 'is-on');
-  window.setTimeout(() => el.ceremony.classList.add('is-stamp'), 660);
+  window.setTimeout(() => el.ceremony.classList.add('is-stamp'), GAVEL_MS);
   window.setTimeout(() => {
     el.ceremony.classList.add('is-out');
     revealCard();
-  }, 1180);
+  }, stampEnd);
   window.setTimeout(() => {
     el.ceremony.hidden = true;
-  }, 1500);
+  }, stampEnd + CURTAIN_MS);
 }
 
 // 변론이 떠 있는 동안 화면을 누르면 기다리지 않고 선고로 넘어간다.
