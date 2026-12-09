@@ -156,8 +156,10 @@ const swing = (p) => {
 /**
  * 3D 법정을 만든다. WebGL을 못 쓰는 기기(없음 · 초기화 실패 · 그래픽 가속 꺼짐)에서는 null을 돌려준다.
  * still이 true면 움직이지 않는 장면만 그린다(prefers-reduced-motion).
+ * onHit(종류): 판사봉이 받침에 닿는 순간에 부른다(소리를 맞추는 데 쓴다).
+ *   'tap' 질문하며 톡 침 / 'knock' 법정을 눌러 내려침 / 'ruling' 선고
  */
-export function createCourt({ still = false } = {}) {
+export function createCourt({ still = false, onHit = () => {} } = {}) {
   const canvas = document.createElement('canvas');
   const attributes = {
     alpha: false,
@@ -300,7 +302,18 @@ export function createCourt({ still = false } = {}) {
 
   // 몸짓이 시작된 시각(초). 아직 없었으면 아주 먼 과거다.
   // swing · lift · jolt: 판사봉을 한 번 휘두르는 시간, 들어 올리는 높이, 화면이 흔들리는 폭
-  const cue = { ask: -99, react: -99, mood: 1, knock: -99, banged: true, swing: KNOCK, lift: 1.05, jolt: 0.05 };
+  // tapped · banged: 그 몸짓의 판사봉이 이미 받침에 닿았는가(닿는 순간에 한 번만 알리려고 둔다)
+  const cue = {
+    ask: -99,
+    tapped: true,
+    react: -99,
+    mood: 1,
+    knock: -99,
+    banged: true,
+    swing: KNOCK,
+    lift: 1.05,
+    jolt: 0.05,
+  };
   // 선고(8단계)의 흐름: '' 평소 → 'plea' 최후 변론(또는 'remark' 재판부의 한마디) → 'sentence' 판사봉 → 'ruled' 판결(verdict)이 났다
   const trial = { act: '', at: -99, verdict: '' };
   let begging = 0; // 상자가 애원하는 정도(0 ~ 1)
@@ -522,8 +535,13 @@ export function createCourt({ still = false } = {}) {
     renderer.render(scene, camera);
 
     pin(tag, STAND.x, STAND.y + 0.92 + parcel.body.position.y, STAND.z, tagWidth);
+    if (!cue.tapped && t >= cue.ask + TAP_AT + TAP * SLAM) {
+      cue.tapped = true;
+      if (cue.react < cue.ask) onHit('tap'); // 그새 답을 골랐으면(화면이 피고석으로 넘어갔으면) 알리지 않는다
+    }
     if (!cue.banged && t >= cue.knock + cue.swing * SLAM) {
       cue.banged = true;
+      onHit(cue.swing === RULING ? 'ruling' : 'knock');
       pin(bang, 0.95, DESK_TOP + 1.75, -2.9, bang.offsetWidth); // 판사봉 위, 재판장 머리 옆
       bang.classList.remove('is-on');
       void bang.offsetWidth; // 연달아 쳐도 처음부터 다시 튄다
@@ -595,6 +613,7 @@ export function createCourt({ still = false } = {}) {
     cue.ask = -99;
     cue.react = -99;
     cue.knock = -99;
+    cue.tapped = true;
     cue.banged = true;
     trial.act = '';
     trial.verdict = '';
@@ -636,6 +655,7 @@ export function createCourt({ still = false } = {}) {
       if (!playing()) return;
       const now = clock();
       cue.ask = now;
+      cue.tapped = false;
       go('judge', 0.8, now);
       backAt = now + ASK_HOLD;
     },

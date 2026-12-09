@@ -21,7 +21,19 @@ import {
   convertWage,
 } from './judge.js';
 import { makeCardImage, deliverImage } from './card.js';
-import { WAGE_MAX, addCase, replaceCase, listCases, clearCases, summarize, getWage, setWage } from './storage.js';
+import {
+  WAGE_MAX,
+  addCase,
+  replaceCase,
+  listCases,
+  clearCases,
+  summarize,
+  getWage,
+  setWage,
+  getSound,
+  setSound,
+} from './storage.js';
+import { createSound } from './sound.js';
 
 const REACTION_MS = 1100; // 방청석 반응이 떠 있는 시간
 // 6-5. 돌발 상황(증인 출석 · 방청석 소란 · 희귀 사건)
@@ -52,6 +64,28 @@ const MSG_IMAGE_FAILED = '이미지를 만들지 못했습니다. 다시 눌러 
 // 6-4. 항소
 const APPEAL_ASK = '판결에 불복합니까? 항소는 사건당 한 번입니다.';
 const APPEAL_DONE = '항소심 판결입니다. 더는 다툴 수 없습니다.';
+// 6-6. 소리. 이름은 js/sound.js의 VOICES에 있는 것이다
+const GAVEL_HIT_MS = 480; // 2D 선고에서 판사봉이 받침에 닿는 때(CSS의 gavel-strike 78%)
+// 선고 막에 도장이 나타난 뒤 [도장이 찍히는 때, 판결 소리가 시작하는 때](ms). 보류는 도장이 망설이는 동안 소리가 먼저 난다
+const VERDICT_SOUND_MS = { allow: [180, 230], hold: [800, 0], reject: [136, 200] };
+const OBJECTION_HIT_MS = 160; // "이의 있음!" 도장이 찍히는 때
+const REACTION_SOUNDS = ['react0', 'react1', 'react2']; // 방청석 반응: 점수별
+const GAVEL_SOUNDS = { tap: 'gavelTap', knock: 'gavel', ruling: 'gavelBig' }; // 3D의 판사봉
+const RARE_SOUNDS = { cat: 'meow', blackout: 'beep', courier: 'doorbell' }; // 희귀 사건의 불청객
+const RULING_SOUNDS = {
+  sustained: 'good',
+  overruled: 'bad',
+  admitted: 'note',
+  silent: 'bad',
+  calmed: 'hush',
+  failed: 'bad',
+  idle: 'bad',
+  settled: 'good',
+  missed: 'bad',
+}; // 재판부의 정리: 결과별
+// 제 소리가 따로 있는 버튼. 나머지 버튼은 누르면 "톡" 소리가 난다
+const OWN_SOUND =
+  '#btn-start, .btn-choice, #btn-gavel, #btn-object, #btn-save, #btn-appeal, #btn-archive, #btn-card-archive, #btn-archive-yes, [data-sound-toggle]';
 // 시급(선택): 적는 대로 기억하고, 판결문에 "알바 N시간 분량"으로 환산한다
 const WAGE_DIGITS = String(WAGE_MAX).length;
 const WAGE_ASK = '시급도 밝히겠습니까? (선택)';
@@ -155,6 +189,8 @@ const el = {
   incidentRuling: $('#incident-ruling'),
   incidentRulingText: $('#incident-ruling-text'),
 
+  soundToggles: [...document.querySelectorAll('[data-sound-toggle]')],
+
   ceremony: $('#ceremony'),
   ceremonyStage: $('#ceremony .scene-slot'),
   ceremonyStamp: $('#ceremony-stamp'),
@@ -184,6 +220,8 @@ const state = {
   toastTimer: null,
   shotUrl: null, // 화면에 띄운 이미지의 주소. 닫을 때 지운다
   skipAt: 0, // 이 시각 뒤에 누른 것만 "넘기기"로 친다
+  // 이어지는 소리: 대응을 기다리는 시계 · 방청석의 웅성거림 · 최후 변론의 북 연타. 안 나는 중이면 null
+  loops: { clock: null, murmur: null, roll: null },
 };
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -195,6 +233,30 @@ function show(name) {
   for (const [key, section] of Object.entries(screens)) section.hidden = key !== name;
   window.scrollTo(0, 0);
   placeCourt();
+}
+
+/* ───────── 6-6. 소리 ───────── */
+
+// 소리를 낼 수 없는 기기나 꺼 둔 때에는 play · start가 아무 일도 하지 않는다.
+const sfx = createSound({ enabled: getSound() });
+
+// 이어지는 소리를 멈춘다.
+function quiet(name) {
+  state.loops[name]?.stop();
+  state.loops[name] = null;
+}
+
+function renderSound() {
+  const on = sfx.isEnabled();
+  for (const button of el.soundToggles) button.setAttribute('aria-pressed', String(on));
+}
+
+function toggleSound() {
+  const on = !sfx.isEnabled();
+  sfx.setEnabled(on);
+  setSound(on);
+  renderSound();
+  sfx.play('on'); // 켰을 때만 들린다
 }
 
 /* ───────── 9. 3D 법정 ───────── */
@@ -222,7 +284,8 @@ function isStaged() {
 async function loadCourt() {
   try {
     const { createCourt } = await import('./scene.js');
-    court = createCourt({ still: reducedMotion.matches });
+    // 3D의 판사봉이 받침에 닿는 순간에 소리를 맞춘다.
+    court = createCourt({ still: reducedMotion.matches, onHit: (kind) => sfx.play(GAVEL_SOUNDS[kind]) });
   } catch {
     court = null;
   }
@@ -366,6 +429,7 @@ function startTrial(event) {
   event.preventDefault();
   const { nameOk, priceOk } = validate();
   if (!(nameOk && priceOk)) {
+    sfx.play('error');
     state.touched = { name: true, price: true };
     renderEntry();
     (nameOk ? el.price : el.name).focus();
@@ -395,6 +459,7 @@ function beginExam(item, price) {
   court?.setCase(item);
   show('exam');
   renderQuestion();
+  sfx.play(state.appeal ? 'appeal' : 'open');
 }
 
 function resetEntry() {
@@ -444,6 +509,7 @@ function choose(score) {
   el.gallery.dataset.mood = String(score);
   el.gallery.classList.add('is-on');
   court?.react(score);
+  sfx.play(REACTION_SOUNDS[score]);
 
   state.skipAt = performance.now() + SKIP_GUARD_MS;
   state.reactionTimer = window.setTimeout(advance, REACTION_MS);
@@ -472,6 +538,7 @@ function proceed() {
     state.phase = 'asking';
     state.step += 1;
     renderQuestion();
+    sfx.play('ask');
   } else {
     deliverVerdict();
   }
@@ -545,6 +612,7 @@ function startIncident() {
   } else if (kind === 'uproar') {
     incident.taps = 0;
     title = '방청석이 소란스럽습니다';
+    state.loops.murmur = sfx.start('murmur');
     renderUproar();
   } else {
     const event = pickRareEvent();
@@ -574,6 +642,7 @@ function startIncident() {
   screens.exam.inert = true; // 막 뒤의 심문 화면은 잠시 건드릴 수 없다
 
   buzz(60);
+  sfx.play(incident.event?.id === 'blackout' ? 'powerDown' : 'sting'); // 정전은 "쾅" 대신 전기가 꺼진다
   state.incidentTimer = window.setTimeout(openResponse, INCIDENT_INTRO_MS);
 }
 
@@ -600,6 +669,12 @@ function openResponse() {
   state.skipAt = incident.openedAt + INCIDENT_GUARD_MS;
   // 움직임 줄이기 설정이면 남은 시간 막대가 보이지 않으므로 시간제한을 두지 않는다.
   state.incidentTimer = reducedMotion.matches ? null : window.setTimeout(timeUp, INCIDENT_CHOICE_MS);
+
+  if (incident.kind === 'rare') sfx.play(RARE_SOUNDS[incident.event.id]);
+  // 시간제한이 있으면 시계가 간다. 소란은 웅성거림과 판사봉으로 이미 시끄러우므로 뺀다.
+  if (state.incidentTimer !== null && incident.kind !== 'uproar') {
+    state.loops.clock = sfx.start('countdown', { seconds: INCIDENT_CHOICE_MS / 1000 });
+  }
 }
 
 function timeUp() {
@@ -621,6 +696,8 @@ function respond(action) {
     el.incident.classList.replace('is-acting', 'is-objecting');
     el.incident.classList.add('has-objection');
     buzz([40, 30, 90]);
+    quiet('clock');
+    sfx.play('objection', { delay: OBJECTION_HIT_MS / 1000 });
     state.incidentTimer = window.setTimeout(() => ruleWitness(outcome), OBJECTION_MS);
   } else {
     ruleWitness(action === 'admit' ? 'admitted' : 'silent');
@@ -647,6 +724,7 @@ function strike() {
   replay(el.gavel, 'is-struck');
   replay(el.uproar, 'is-hit');
   buzz(18);
+  sfx.play('gavel');
 
   if (incident.taps >= UPROAR_TAPS) endUproar();
 }
@@ -658,6 +736,7 @@ function renderUproar() {
   el.incident.style.setProperty('--calm', calm);
   el.incident.style.setProperty('--noise', 1 - calm);
   el.uproarGauge.setAttribute('aria-valuenow', taps);
+  state.loops.murmur?.level(1 - calm); // 두드릴수록 웅성거림도 잦아든다
 }
 
 // 게이지가 가득 찼거나 시간이 다 됐다.
@@ -686,6 +765,9 @@ function showRuling(outcome, { ruling, note }, guardMs = SKIP_GUARD_MS) {
   el.incident.classList.remove('is-acting', 'is-objecting');
   el.incident.classList.add('is-ruling');
   el.incidentRuling.focus({ preventScroll: true });
+  quiet('clock');
+  quiet('murmur');
+  sfx.play(state.incident.event?.id === 'blackout' ? 'powerUp' : RULING_SOUNDS[outcome]); // 정전은 불이 켜진다
 
   state.skipAt = performance.now() + guardMs;
   state.incidentTimer = window.setTimeout(endIncident, INCIDENT_RULING_MS);
@@ -731,7 +813,10 @@ function deliverVerdict() {
 
   renderCard(record);
   if (reducedMotion.matches) {
-    revealCard(); // 움직임 줄이기 설정이면 연출을 생략한다
+    // 움직임 줄이기 설정이면 연출을 생략한다. 도장과 판결 소리만 낸다.
+    sfx.play('stamp');
+    sfx.play(record.verdict, { delay: 0.05 });
+    revealCard();
   } else {
     playCeremony(record);
   }
@@ -740,6 +825,7 @@ function deliverVerdict() {
 function revealCard() {
   show('verdict');
   replay(el.card, 'is-revealed');
+  sfx.play('paper');
   el.cardHead.focus({ preventScroll: true });
 }
 
@@ -806,6 +892,7 @@ async function saveImage() {
   if (state.shown === null || state.saving) return;
   state.saving = true;
   el.save.setAttribute('aria-disabled', 'true');
+  sfx.play('shutter');
   try {
     const view = cardView(state.shown);
     const blob = makeCardImage(view);
@@ -868,6 +955,10 @@ function playCeremony(record) {
     placeCourt(); // 캔버스를 제자리로 돌린다
   }
 
+  // 북 연타가 선고를 기다린다. 재판부의 한마디는 헛기침으로 시작한다.
+  if (words.byCourt) sfx.play('ahem');
+  state.loops.roll = sfx.start('drumroll', { seconds: PLEA_MS / 1000 });
+
   state.skipAt = performance.now() + SKIP_GUARD_MS;
   state.pleaTimer = window.setTimeout(pronounce, PLEA_MS);
 }
@@ -882,10 +973,16 @@ function pronounce() {
   const staged = isStaged();
   const stampEnd = GAVEL_MS + STAMP_MS[verdict] + (staged ? STAGE_MS : 0);
   el.ceremony.classList.replace('is-plea', 'is-on');
+  quiet('roll');
+  // 판사봉 소리: 3D는 장면이 닿는 순간을 알려 주고(loadCourt의 onHit), 2D는 그림의 박자에 맞춘다.
   if (staged) court.sentence();
+  else sfx.play('gavelBig', { delay: GAVEL_HIT_MS / 1000 });
   window.setTimeout(() => {
     el.ceremony.classList.add('is-stamp');
     if (staged) court.rule(verdict);
+    const [stampAt, tuneAt] = VERDICT_SOUND_MS[verdict];
+    sfx.play('stamp', { delay: stampAt / 1000 });
+    sfx.play(verdict, { delay: tuneAt / 1000 });
   }, GAVEL_MS);
   window.setTimeout(() => {
     el.ceremony.classList.add('is-out');
@@ -912,9 +1009,11 @@ function retry() {
 /* ───────── 3-4. 기록 보관함 ───────── */
 
 function openArchive() {
-  renderArchive();
+  const saved = renderArchive();
   show('archive');
   el.archiveTitle.focus({ preventScroll: true });
+  sfx.play('drawer');
+  if (saved > 0) sfx.play('coin', { delay: 0.34 }); // 아낀 돈이 있으면 동전 소리
 }
 
 function renderArchive() {
@@ -927,6 +1026,7 @@ function renderArchive() {
   el.archiveClear.hidden = cases.length === 0;
   el.archiveConfirm.hidden = true;
   el.archiveList.replaceChildren(...[...cases].reverse().map(archiveRow)); // 최신순
+  return saved;
 }
 
 // 목록의 한 줄: 판결 도장 · 물건 · 가격 / 사건번호 · 날짜 / (보류만) 재심 가능 시각
@@ -985,6 +1085,7 @@ function cancelClear() {
 function confirmClear() {
   clearCases();
   renderArchive();
+  sfx.play('tear');
   el.archiveTitle.focus({ preventScroll: true });
 }
 
@@ -1043,6 +1144,16 @@ document.addEventListener('keydown', (event) => {
 });
 el.again.addEventListener('click', retry);
 el.appeal.addEventListener('click', startAppeal);
+
+// 6-6. 소리: 브라우저는 화면을 누른 뒤에만 소리를 허락하므로 누를 때마다 깨운다.
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
+  window.addEventListener(type, sfx.wake, { capture: true, passive: true });
+}
+el.soundToggles.forEach((button) => button.addEventListener('click', toggleSound));
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('button');
+  if (button && !button.matches(OWN_SOUND)) sfx.play('tap');
+});
 el.save.addEventListener('click', saveImage);
 el.shotClose.addEventListener('click', closeShot);
 
@@ -1058,6 +1169,7 @@ el.archiveNo.addEventListener('click', cancelClear);
 
 renderEntry();
 restoreWage();
+renderSound();
 
 // 3D는 급하지 않다. 화면이 다 뜨고 한가할 때 불러온다.
 reducedMotion.addEventListener('change', () => court?.setStill(reducedMotion.matches));
