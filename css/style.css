@@ -690,6 +690,58 @@ button { cursor: pointer; touch-action: manipulation; }
 
 .btn-card-archive { margin-top: 22px; }
 
+/* 하단 고정 줄: 왼쪽에 작은 [이미지 저장], 오른쪽에 [또 살 게 있습니까?] */
+.dock--pair { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
+.dock--pair .btn-primary { padding-inline: 8px; } /* 좁은 화면(320px)에서도 한 줄에 들어가게 */
+.btn-save { width: 82px; padding: 6px 8px; font-size: 15px; line-height: 1.25; }
+
+/* 저장 결과 알림 */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--dock-space) + 4px + env(safe-area-inset-bottom, 0px));
+  z-index: 6;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--gutter));
+  padding: 10px 18px;
+  border-radius: 20px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: center;
+  word-break: keep-all;
+  text-wrap: balance;
+  translate: -50% 0;
+  animation: rise-in 0.2s ease;
+}
+.toast:empty { display: none; }
+
+/* 8. 이미지 저장의 마지막 방법: 이미지를 띄우고 길게 눌러 저장하게 한다 */
+.shot {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 16px;
+  padding: calc(22px + env(safe-area-inset-top, 0px)) var(--gutter) calc(20px + env(safe-area-inset-bottom, 0px));
+  background: var(--navy);
+  color: var(--paper);
+}
+.shot-title { font-size: 19px; font-weight: 800; letter-spacing: 0.5px; text-align: center; }
+.shot-title:focus { outline: none; }
+.shot-image {
+  align-self: center;
+  max-width: 100%;
+  max-height: 100%;
+  border: 2px solid var(--paper);
+  -webkit-touch-callout: default; /* 길게 누르면 저장 메뉴가 뜨게 둔다 */
+}
+.shot .btn { max-width: 440px; }
+
 /* ───────── 3-4. 기록 보관함 ───────── */
 
 .screen-archive {

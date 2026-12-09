@@ -149,7 +149,10 @@
 
       <button type="button" id="btn-card-archive" class="btn btn-ghost btn-card-archive">기록 보관함</button>
 
-      <div class="dock">
+      <!-- 저장 결과 알림: 하단 버튼 위에 잠깐 뜬다 -->
+      <p id="save-status" class="toast" role="status" aria-live="polite"></p>
+      <div class="dock dock--pair">
+        <button type="button" id="btn-save" class="btn btn-save" aria-label="이미지 저장">이미지<br>저장</button>
         <button type="button" id="btn-again" class="btn btn-primary">또 살 게 있습니까?</button>
       </div>
     </section>
@@ -243,6 +246,13 @@
           <span id="incident-ruling-text"></span>
         </p>
       </div>
+    </div>
+
+    <!-- 8. 이미지 저장의 마지막 방법: 공유도 다운로드도 안 되는 기기에서는 이미지를 화면에 띄운다 -->
+    <div id="shot" class="shot" role="dialog" aria-modal="true" aria-labelledby="shot-title" hidden>
+      <p id="shot-title" class="shot-title" tabindex="-1">길게 눌러 저장하십시오</p>
+      <img id="shot-image" class="shot-image" alt="판결문 이미지">
+      <button type="button" id="btn-shot-close" class="btn">닫기</button>
     </div>
 
     <!-- 판결 선고 연출: 물건의 최후 변론 → "판결을 선고합니다" → 도장 → 판결문 카드 -->

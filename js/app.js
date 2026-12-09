@@ -19,6 +19,7 @@ import {
   convertFood,
   convertWage,
 } from './judge.js';
+import { makeCardImage, deliverImage } from './card.js';
 import { WAGE_MAX, addCase, listCases, clearCases, summarize, getWage, setWage } from './storage.js';
 
 const REACTION_MS = 1100; // 방청석 반응이 떠 있는 시간
@@ -42,6 +43,10 @@ const PRICE_DIGITS = String(PRICE_MAX).length;
 const EXAMPLE = { item: '무선 헤드폰', price: 389000 };
 const ERR_NAME = '이름도 없는 물건은 못 삽니다';
 const ERR_PRICE = '얼버무리지 말고 숫자로 대십시오';
+// 8. 이미지 저장
+const TOAST_MS = 2600; // 하단 버튼 위의 알림이 떠 있는 시간
+const MSG_DOWNLOADED = '판결문을 내려받았습니다';
+const MSG_IMAGE_FAILED = '이미지를 만들지 못했습니다. 다시 눌러 주십시오';
 // 시급(선택): 적는 대로 기억하고, 판결문에 "알바 N시간 분량"으로 환산한다
 const WAGE_DIGITS = String(WAGE_MAX).length;
 const WAGE_ASK = '시급도 밝히겠습니까? (선택)';
@@ -103,6 +108,12 @@ const el = {
   cardDate: $('#card-date'),
   cardStamp: $('#card-stamp'),
   again: $('#btn-again'),
+  save: $('#btn-save'),
+  saveStatus: $('#save-status'),
+  shot: $('#shot'),
+  shotTitle: $('#shot-title'),
+  shotImage: $('#shot-image'),
+  shotClose: $('#btn-shot-close'),
   cardArchive: $('#btn-card-archive'),
 
   archiveOpen: $('#btn-archive'),
@@ -157,6 +168,10 @@ const state = {
   reactionTimer: null,
   incidentTimer: null,
   pleaTimer: null,
+  shown: null, // 지금 판결문 화면에 떠 있는 기록([이미지 저장]이 이것을 그린다)
+  saving: false, // 이미지를 만드는 중에는 다시 누를 수 없다
+  toastTimer: null,
+  shotUrl: null, // 화면에 띄운 이미지의 주소. 닫을 때 지운다
   skipAt: 0, // 이 시각 뒤에 누른 것만 "넘기기"로 친다
 };
 
@@ -649,28 +664,99 @@ function revealCard() {
   el.cardHead.focus({ preventScroll: true });
 }
 
-function renderCard(record) {
+// 판결문에 적을 글. 화면의 카드와 저장하는 이미지가 같은 글을 쓴다.
+function cardView(record) {
   const verdict = VERDICTS[record.verdict];
-  const date = new Date(record.createdAt);
-
-  el.card.dataset.verdict = record.verdict;
-  el.cardNo.textContent = record.caseNo;
-  el.cardTitle.textContent = `${record.item} 구매 청구`;
-  el.cardPrice.textContent = `${formatWon(record.price)}원`;
-  el.cardFood.textContent = convertFood(record.price).text;
   // 시급을 기억하고 있으면 알바 시간도 함께 적는다. 다시 볼 때는 지금의 시급으로 계산한다.
   const wage = getWage();
-  el.cardWage.hidden = wage === null;
-  el.cardWage.textContent = wage === null ? '' : convertWage(record.price, wage).text;
-  el.cardOrder.textContent = verdict.order;
-  el.cardReason.textContent = reasonFor(record);
-  el.cardIncident.hidden = !record.note;
-  el.cardIncidentText.textContent = record.note;
-  el.cardClosing.textContent = record.closing;
+  return {
+    verdict: record.verdict,
+    caseNo: record.caseNo,
+    title: `${record.item} 구매 청구`,
+    price: `${formatWon(record.price)}원`,
+    conversions: [
+      convertFood(record.price).text,
+      ...(wage === null ? [] : [convertWage(record.price, wage).text]),
+    ],
+    order: verdict.order,
+    reason: reasonFor(record),
+    note: record.note,
+    closing: record.closing,
+    date: new Date(record.createdAt),
+    stamp: verdict.stamp,
+  };
+}
+
+function renderCard(record) {
+  const view = cardView(record);
+  const [food, hours = ''] = view.conversions;
+  const { date } = view;
+  state.shown = record;
+
+  el.card.dataset.verdict = view.verdict;
+  el.cardNo.textContent = view.caseNo;
+  el.cardTitle.textContent = view.title;
+  el.cardPrice.textContent = view.price;
+  el.cardFood.textContent = food;
+  el.cardWage.hidden = hours === '';
+  el.cardWage.textContent = hours;
+  el.cardOrder.textContent = view.order;
+  el.cardReason.textContent = view.reason;
+  el.cardIncident.hidden = !view.note;
+  el.cardIncidentText.textContent = view.note;
+  el.cardClosing.textContent = view.closing;
   el.cardDate.textContent = formatDate(date);
   el.cardDate.dateTime = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
-  el.cardStamp.firstElementChild.textContent = verdict.stamp;
-  el.cardStamp.setAttribute('aria-label', `도장: ${verdict.stamp}`);
+  el.cardStamp.firstElementChild.textContent = view.stamp;
+  el.cardStamp.setAttribute('aria-label', `도장: ${view.stamp}`);
+  notify(''); // 앞 판결문의 알림은 치운다
+}
+
+/* ───────── 8. 이미지 저장 ───────── */
+
+// 공유 시트 → 다운로드 → 화면에 띄우기 순서로 넘긴다.
+async function saveImage() {
+  if (state.shown === null || state.saving) return;
+  state.saving = true;
+  el.save.setAttribute('aria-disabled', 'true');
+  try {
+    const view = cardView(state.shown);
+    const blob = makeCardImage(view);
+    const result = await deliverImage(blob, `살까말까재판소-${view.caseNo}.png`);
+    if (result === 'downloaded') notify(MSG_DOWNLOADED);
+    if (result === 'unsupported') openShot(blob);
+  } catch {
+    notify(MSG_IMAGE_FAILED);
+  } finally {
+    state.saving = false;
+    el.save.setAttribute('aria-disabled', 'false');
+  }
+}
+
+// 하단 버튼 위에 잠깐 뜨는 알림. 빈 글이면 치운다.
+function notify(message) {
+  window.clearTimeout(state.toastTimer);
+  el.saveStatus.textContent = message;
+  state.toastTimer = message ? window.setTimeout(() => notify(''), TOAST_MS) : null;
+}
+
+// 공유도 다운로드도 안 되는 기기: 이미지를 띄우고 길게 눌러 저장하게 한다.
+function openShot(blob) {
+  state.shotUrl = URL.createObjectURL(blob);
+  el.shotImage.src = state.shotUrl;
+  el.shot.hidden = false;
+  screens.verdict.inert = true;
+  el.shotTitle.focus({ preventScroll: true });
+}
+
+function closeShot() {
+  if (el.shot.hidden) return;
+  el.shot.hidden = true;
+  el.shotImage.removeAttribute('src');
+  URL.revokeObjectURL(state.shotUrl);
+  state.shotUrl = null;
+  screens.verdict.inert = false;
+  el.save.focus({ preventScroll: true });
 }
 
 // 약 4초: 물건의 최후 변론(약 2.6초, 누르면 넘어감) → 선고(약 1.5초)
@@ -847,8 +933,11 @@ document.addEventListener('keydown', (event) => {
     skipRuling();
     skipPlea();
   }
+  if (event.key === 'Escape') closeShot();
 });
 el.again.addEventListener('click', retry);
+el.save.addEventListener('click', saveImage);
+el.shotClose.addEventListener('click', closeShot);
 
 el.archiveOpen.addEventListener('click', openArchive);
 el.cardArchive.addEventListener('click', () => {
