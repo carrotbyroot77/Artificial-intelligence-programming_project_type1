@@ -14,6 +14,7 @@ import {
   incidentNote,
   convertFood,
 } from './judge.js';
+import { addCase, listCases, clearCases, summarize } from './storage.js';
 
 const REACTION_MS = 1100; // 방청석 반응이 떠 있는 시간
 // 6-5. 돌발 상황(증인 출석)
@@ -47,6 +48,7 @@ const screens = {
   entry: $('#screen-entry'),
   exam: $('#screen-exam'),
   verdict: $('#screen-verdict'),
+  archive: $('#screen-archive'),
 };
 
 const el = {
@@ -85,6 +87,19 @@ const el = {
   cardDate: $('#card-date'),
   cardStamp: $('#card-stamp'),
   again: $('#btn-again'),
+  cardArchive: $('#btn-card-archive'),
+
+  archiveOpen: $('#btn-archive'),
+  archiveHome: $('#btn-archive-home'),
+  archiveTitle: $('#archive-title'),
+  archiveSaved: $('#archive-saved'),
+  archiveCounts: $('#archive-counts'),
+  archiveEmpty: $('#archive-empty'),
+  archiveList: $('#archive-list'),
+  archiveClear: $('#btn-archive-clear'),
+  archiveConfirm: $('#archive-confirm'),
+  archiveYes: $('#btn-archive-yes'),
+  archiveNo: $('#btn-archive-no'),
 
   incident: $('#incident'),
   incidentTape: $('#incident-tape'),
@@ -108,7 +123,6 @@ const state = {
   price: 0,
   answers: QUESTIONS.map(() => null),
   step: 0,
-  seq: 0, // 사건 순번. 4단계에서 저장소(salmal.v1)로 옮긴다.
   touched: { name: false, price: false },
   priceBadChar: false,
   // asking(답을 기다림) → reacting(방청석 반응) → 가끔 incident(돌발 상황) → sentencing(변론·선고)
@@ -123,6 +137,7 @@ const state = {
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const formatWon = (n) => n.toLocaleString('ko-KR');
 const pad2 = (n) => String(n).padStart(2, '0');
+const formatDate = (date) => `${date.getFullYear()}. ${date.getMonth() + 1}. ${date.getDate()}.`;
 
 function show(name) {
   for (const [key, section] of Object.entries(screens)) section.hidden = key !== name;
@@ -435,26 +450,23 @@ function skipRuling() {
 function deliverVerdict() {
   state.phase = 'sentencing';
   const result = judge(state.answers);
-  const now = new Date();
-  state.seq += 1;
 
-  const record = {
-    caseNo: `${now.getFullYear()}지름${String(state.seq).padStart(4, '0')}`,
+  // 판결을 보관함에 저장한다. 사건번호와 선고 시각은 저장소가 붙여 돌려준다.
+  const record = addCase({
     item: state.item,
     price: state.price,
-    answers: [...state.answers],
+    answers: state.answers,
     ...result,
     closing: pickClosing(result.verdict),
-    plea: pickPlea(),
     note: state.incident?.note ?? '', // 돌발 상황이 있었으면 특기 사항 한 줄
-    createdAt: now,
-  };
+  });
+  const plea = pickPlea();
 
   renderCard(record);
   if (reducedMotion.matches) {
     revealCard(); // 움직임 줄이기 설정이면 연출을 생략한다
   } else {
-    playCeremony(record);
+    playCeremony(record, plea);
   }
 }
 
@@ -466,7 +478,7 @@ function revealCard() {
 
 function renderCard(record) {
   const verdict = VERDICTS[record.verdict];
-  const date = record.createdAt;
+  const date = new Date(record.createdAt);
 
   el.card.dataset.verdict = record.verdict;
   el.cardNo.textContent = record.caseNo;
@@ -478,7 +490,7 @@ function renderCard(record) {
   el.cardIncident.hidden = !record.note;
   el.cardIncidentText.textContent = record.note;
   el.cardClosing.textContent = record.closing;
-  el.cardDate.textContent = `${date.getFullYear()}. ${date.getMonth() + 1}. ${date.getDate()}.`;
+  el.cardDate.textContent = formatDate(date);
   el.cardDate.dateTime = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
   el.cardStamp.firstElementChild.textContent = verdict.stamp;
   el.cardStamp.setAttribute('aria-label', `도장: ${verdict.stamp}`);
@@ -486,9 +498,9 @@ function renderCard(record) {
 
 // 약 4초: 물건의 최후 변론(약 2.6초, 누르면 넘어감) → 선고(약 1.5초)
 // 판결문은 막이 걷힐 때 보여 준다. 그 전에는 심문 화면이 막 뒤에 있다.
-function playCeremony(record) {
+function playCeremony(record, plea) {
   el.pleaWho.textContent = `${record.item}의 최후 변론:`;
-  el.pleaQuote.textContent = `"${record.plea}"`;
+  el.pleaQuote.textContent = `"${plea}"`;
   el.ceremonyStamp.textContent = VERDICTS[record.verdict].stamp;
   el.ceremony.style.setProperty('--plea-ms', `${PLEA_MS}ms`); // 남은 시간 막대와 맞춘다
   el.ceremony.dataset.verdict = record.verdict; // 도장이 찍힐 때부터 판결별 분위기가 드러난다
@@ -527,6 +539,85 @@ function retry() {
   resetEntry();
   show('entry');
   el.name.focus({ preventScroll: true });
+}
+
+/* ───────── 3-4. 기록 보관함 ───────── */
+
+function openArchive() {
+  renderArchive();
+  show('archive');
+  el.archiveTitle.focus({ preventScroll: true });
+}
+
+function renderArchive() {
+  const cases = listCases();
+  const { saved, counts } = summarize(cases);
+
+  el.archiveSaved.textContent = `${formatWon(saved)}원`;
+  el.archiveCounts.textContent = `허가 ${counts.allow} · 보류 ${counts.hold} · 기각 ${counts.reject}`;
+  el.archiveEmpty.hidden = cases.length > 0;
+  el.archiveClear.hidden = cases.length === 0;
+  el.archiveConfirm.hidden = true;
+  el.archiveList.replaceChildren(...[...cases].reverse().map(archiveRow)); // 최신순
+}
+
+// 목록의 한 줄: 판결 도장 · 물건 · 가격 / 사건번호 · 날짜 / (보류만) 재심 가능 시각
+function archiveRow(record) {
+  const part = (className, text) => {
+    const span = document.createElement('span');
+    span.className = className;
+    span.textContent = text; // 물건 이름은 사용자가 적은 글이므로 글자로만 넣는다
+    return span;
+  };
+  const date = new Date(record.createdAt);
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'case-row';
+  button.dataset.verdict = record.verdict;
+  button.append(
+    part('case-stamp', VERDICTS[record.verdict].stamp),
+    part('case-item', record.item),
+    part('case-price', `${formatWon(record.price)}원`),
+    part('case-meta', `${record.caseNo} · ${formatDate(date)}`),
+  );
+  if (record.verdict === 'hold') button.append(part('case-retry', retrialText(date)));
+  button.addEventListener('click', () => showRecord(record));
+
+  const row = document.createElement('li');
+  row.append(button);
+  return row;
+}
+
+// 보류는 선고 24시간 뒤부터 재심할 수 있다. 분이 있으면 다음 정시로 올린다.
+function retrialText(sentencedAt) {
+  const time = new Date(sentencedAt.getTime() + 24 * 60 * 60 * 1000);
+  if (time.getMinutes() > 0 || time.getSeconds() > 0) time.setHours(time.getHours() + 1, 0, 0, 0);
+  return `${time.getMonth() + 1}월 ${time.getDate()}일 ${time.getHours()}시 이후 재심 가능`;
+}
+
+// 보관함에서 고른 사건의 판결문을 다시 본다(선고 연출 없이).
+function showRecord(record) {
+  renderCard(record);
+  revealCard();
+}
+
+function askClear() {
+  el.archiveClear.hidden = true;
+  el.archiveConfirm.hidden = false;
+  el.archiveNo.focus({ preventScroll: true });
+}
+
+function cancelClear() {
+  el.archiveConfirm.hidden = true;
+  el.archiveClear.hidden = false;
+  el.archiveClear.focus({ preventScroll: true });
+}
+
+function confirmClear() {
+  clearCases();
+  renderArchive();
+  el.archiveTitle.focus({ preventScroll: true });
 }
 
 /* ───────── 이벤트 ───────── */
@@ -571,6 +662,16 @@ document.addEventListener('keydown', (event) => {
   }
 });
 el.again.addEventListener('click', retry);
+
+el.archiveOpen.addEventListener('click', openArchive);
+el.cardArchive.addEventListener('click', () => {
+  resetEntry(); // 끝난 재판의 입력은 비워 둔다
+  openArchive();
+});
+el.archiveHome.addEventListener('click', () => show('entry'));
+el.archiveClear.addEventListener('click', askClear);
+el.archiveYes.addEventListener('click', confirmClear);
+el.archiveNo.addEventListener('click', cancelClear);
 
 // "돌발 상황" 띠: 넓은 화면에서도 끊기지 않게 넉넉히 이어 붙인다(짝수 번이라야 매끄럽게 돈다).
 el.incidentTape.textContent = '돌발 상황 · '.repeat(40);

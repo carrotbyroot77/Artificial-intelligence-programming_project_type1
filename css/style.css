@@ -147,6 +147,22 @@ button { cursor: pointer; touch-action: manipulation; }
   color: var(--paper);
   overflow: visible;
 }
+/* 기록 보관함으로 가는 버튼: 법대 오른쪽 위 */
+.btn-archive {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  right: 12px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid var(--paper-soft);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--paper);
+  font-size: 14px;
+  font-weight: 700;
+}
+.btn-archive:active { background: rgba(246, 241, 231, 0.14); }
+
 /* 저울: 가격이 없으면 살랑살랑 흔들리고(--sway), 가격을 적으면 그 값만큼 기운다.
    기울기(--lean)와 접시 위치(--drop, --pull)는 app.js가 가격으로 계산해 넣는다. */
 @property --sway {
@@ -288,6 +304,7 @@ button { cursor: pointer; touch-action: manipulation; }
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
+  column-gap: 8px;
   min-height: 48px;
 }
 .btn-back {
@@ -302,6 +319,7 @@ button { cursor: pointer; touch-action: manipulation; }
   background: transparent;
   font-size: 16px;
   font-weight: 700;
+  white-space: nowrap;
 }
 .btn-back::before {
   content: "";
@@ -625,6 +643,122 @@ button { cursor: pointer; touch-action: manipulation; }
   border: calc(var(--size) * 0.018) solid var(--stamp);
   border-radius: 50%;
 }
+
+.btn-card-archive { margin-top: 22px; }
+
+/* ───────── 3-4. 기록 보관함 ───────── */
+
+.screen-archive {
+  gap: 14px;
+  padding: 14px var(--gutter) calc(28px + env(safe-area-inset-bottom, 0px));
+}
+.screen-archive h2:focus { outline: none; }
+
+/* 밑줄만 있는 작은 버튼 */
+.btn-link {
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 5px;
+}
+.btn-link:active { color: var(--stamp); }
+
+/* 아낀 돈 장부 */
+.ledger {
+  margin: 4px 0 12px;
+  padding: 18px 18px 20px;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  background: var(--navy);
+  box-shadow: 0 7px 0 var(--wood), 0 9px 0 var(--ink);
+  color: var(--paper);
+  text-align: center;
+}
+.ledger-label { color: var(--paper-soft); font-size: 14px; font-weight: 700; letter-spacing: 1px; }
+.ledger-saved {
+  margin-top: 4px;
+  font-size: 34px;
+  font-weight: 900;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.ledger-counts { margin-top: 10px; font-size: 15px; font-weight: 700; letter-spacing: 0.5px; }
+
+.archive-empty { padding: 44px 0; color: var(--ink-soft); font-size: 16px; text-align: center; }
+
+.case-list { display: grid; gap: 12px; }
+.case-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 2px;
+  width: 100%;
+  min-height: 68px;
+  padding: 12px 14px;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: 0 3px 0 var(--ink);
+  text-align: left;
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+.case-row:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
+/* 판결 도장: 색은 판결별 분위기(--mood)를 따른다 */
+.case-stamp {
+  display: grid;
+  grid-row: 1 / span 3;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border: 2.5px solid var(--mood);
+  border-radius: 50%;
+  color: var(--mood);
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 900;
+  rotate: -10deg;
+}
+.case-item {
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.case-price { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* 기각된 돈은 쓰지 않은 돈이다 */
+.case-row[data-verdict="reject"] .case-price {
+  text-decoration: line-through;
+  text-decoration-color: var(--stamp);
+  text-decoration-thickness: 2px;
+}
+.case-meta,
+.case-retry { grid-column: 2 / -1; font-size: 13px; }
+.case-meta { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.case-retry { color: var(--wood); font-weight: 700; }
+
+.archive-clear { display: grid; justify-items: center; margin-top: auto; padding-top: 18px; }
+.archive-confirm {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  padding: 16px;
+  border: 2px dashed var(--stamp);
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: center;
+}
+.archive-confirm-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.archive-confirm .btn { min-height: 52px; font-size: 16px; }
+.btn-danger { background: var(--stamp); color: var(--paper); }
 
 /* ───────── 판결 선고 연출 ───────── */
 

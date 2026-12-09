@@ -1,0 +1,169 @@
+// localStorage 읽기·쓰기(PLAN.md 7번). 키 하나(salmal.v1)에 JSON으로 저장한다.
+// 읽기에 실패하거나 데이터가 깨져 있어도 앱이 멈추지 않게 빈 상태로 돌아간다.
+import { QUESTIONS } from './judge.js';
+
+const KEY = 'salmal.v1';
+const MAX_CASES = 100;
+const NAME_MAX = 20;
+const PRICE_MAX = 99_999_999;
+const VERDICT_VALUES = ['allow', 'hold', 'reject'];
+const QUESTION_KEYS = QUESTIONS.map((q) => q.key);
+
+const emptyStore = () => ({ wage: null, seq: 0, cases: [] });
+
+// 저장소에 쓰지 못했을 때만 쓰는 임시 보관. 화면을 닫으면 사라진다.
+let fallback = null;
+
+const isText = (value) => typeof value === 'string';
+const isWholeBetween = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+
+function makeId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// 사건 하나를 검사해 쓸 수 있는 모양으로 돌려준다. 깨져 있으면 null.
+function cleanCase(raw) {
+  if (raw === null || typeof raw !== 'object') return null;
+
+  const item = isText(raw.item) ? raw.item.trim() : '';
+  const answersOk =
+    Array.isArray(raw.answers) &&
+    raw.answers.length === QUESTION_KEYS.length &&
+    raw.answers.every((a) => a === 0 || a === 1 || a === 2);
+  const ok =
+    isText(raw.caseNo) &&
+    raw.caseNo !== '' &&
+    item !== '' &&
+    [...item].length <= NAME_MAX &&
+    isWholeBetween(raw.price, 1, PRICE_MAX) &&
+    answersOk &&
+    isWholeBetween(raw.score, 0, QUESTION_KEYS.length * 2) &&
+    VERDICT_VALUES.includes(raw.verdict) &&
+    QUESTION_KEYS.includes(raw.weakest) &&
+    QUESTION_KEYS.includes(raw.strongest) &&
+    isText(raw.closing) &&
+    isText(raw.createdAt) &&
+    !Number.isNaN(Date.parse(raw.createdAt));
+  if (!ok) return null;
+
+  return {
+    id: isText(raw.id) && raw.id !== '' ? raw.id : makeId(),
+    caseNo: raw.caseNo,
+    item,
+    price: raw.price,
+    answers: [...raw.answers],
+    score: raw.score,
+    verdict: raw.verdict,
+    weakest: raw.weakest,
+    strongest: raw.strongest,
+    closing: raw.closing,
+    note: isText(raw.note) ? raw.note : '',
+    createdAt: raw.createdAt,
+  };
+}
+
+// 저장된 값 전체를 검사한다. 전체가 깨졌으면 빈 상태, 사건 하나만 깨졌으면 그 사건만 버린다.
+function cleanStore(raw) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return emptyStore();
+
+  const cases = Array.isArray(raw.cases)
+    ? raw.cases.map(cleanCase).filter(Boolean).slice(-MAX_CASES)
+    : [];
+  const seq = isWholeBetween(raw.seq, 0, Number.MAX_SAFE_INTEGER) ? raw.seq : 0;
+  const wage = typeof raw.wage === 'number' && Number.isFinite(raw.wage) && raw.wage > 0 ? raw.wage : null;
+
+  // 순번이 사건 수보다 작으면 사건번호가 겹칠 수 있으므로 맞춘다.
+  return { wage, seq: Math.max(seq, cases.length), cases };
+}
+
+function read() {
+  // 마지막 쓰기에 실패했다면 저장소보다 임시 보관이 최신이다.
+  if (fallback !== null) return JSON.parse(JSON.stringify(fallback));
+
+  let text;
+  try {
+    text = globalThis.localStorage.getItem(KEY);
+  } catch {
+    return emptyStore(); // 저장소를 쓸 수 없는 환경
+  }
+  if (text === null) return emptyStore();
+  try {
+    return cleanStore(JSON.parse(text));
+  } catch {
+    return emptyStore(); // JSON이 깨져 있다
+  }
+}
+
+function write(store) {
+  try {
+    globalThis.localStorage.setItem(KEY, JSON.stringify(store));
+    fallback = null;
+    return true;
+  } catch {
+    fallback = store; // 용량 초과나 사생활 보호 모드: 이 화면이 열려 있는 동안만 기억한다
+    return false;
+  }
+}
+
+// 2026-11-27T10:30:00+09:00 처럼 그 지역의 시각과 시차를 함께 적는다.
+function toLocalIso(date) {
+  const pad = (n) => String(Math.trunc(Math.abs(n))).padStart(2, '0');
+  const offset = -date.getTimezoneOffset();
+  const sign = offset >= 0 ? '+' : '-';
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` +
+    `${sign}${pad(offset / 60)}:${pad(offset % 60)}`
+  );
+}
+
+/** 저장된 사건 전부. 오래된 것부터 차례로 들어 있다. */
+export function listCases() {
+  return read().cases;
+}
+
+/**
+ * 새 판결을 저장하고, 사건번호와 선고 시각이 붙은 기록을 돌려준다.
+ * draft: { item, price, answers, score, verdict, weakest, strongest, closing, note }
+ */
+export function addCase(draft, now = new Date()) {
+  const store = read();
+  store.seq += 1;
+
+  const record = {
+    id: makeId(),
+    caseNo: `${now.getFullYear()}지름${String(store.seq).padStart(4, '0')}`,
+    item: draft.item,
+    price: draft.price,
+    answers: [...draft.answers],
+    score: draft.score,
+    verdict: draft.verdict,
+    weakest: draft.weakest,
+    strongest: draft.strongest,
+    closing: draft.closing,
+    note: draft.note ?? '',
+    createdAt: toLocalIso(now),
+  };
+
+  store.cases = [...store.cases, record].slice(-MAX_CASES); // 100건을 넘으면 오래된 것부터 지운다
+  write(store);
+  return record;
+}
+
+/** 사건 목록과 순번을 처음으로 돌린다. 시급은 지우지 않는다. */
+export function clearCases() {
+  const store = read();
+  write({ ...store, seq: 0, cases: [] });
+}
+
+/** 보관함 상단의 요약: 기각으로 아낀 돈과 판결별 건수 */
+export function summarize(cases = listCases()) {
+  const counts = { allow: 0, hold: 0, reject: 0 };
+  let saved = 0;
+  for (const record of cases) {
+    counts[record.verdict] += 1;
+    if (record.verdict === 'reject') saved += record.price;
+  }
+  return { saved, counts, total: cases.length };
+}

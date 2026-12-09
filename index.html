@@ -15,6 +15,7 @@
     <!-- 3-1. 입정 -->
     <section id="screen-entry" class="screen screen-entry" aria-labelledby="court-title">
       <header class="court-head">
+        <button type="button" id="btn-archive" class="btn-archive">기록 보관함</button>
         <!-- 살까(장바구니) 말까(동전) 사이에서 흔들리는 저울. 가격을 적으면 그 값만큼 기운다 -->
         <svg class="scales" viewBox="0 0 120 92" aria-hidden="true" focusable="false">
           <g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
@@ -131,8 +132,38 @@
         <p class="card-note">환산은 재판소 기준가</p>
       </article>
 
+      <button type="button" id="btn-card-archive" class="btn btn-ghost btn-card-archive">기록 보관함</button>
+
       <div class="dock">
         <button type="button" id="btn-again" class="btn btn-primary">또 살 게 있습니까?</button>
+      </div>
+    </section>
+
+    <!-- 3-4. 기록 보관함 -->
+    <section id="screen-archive" class="screen screen-archive" aria-labelledby="archive-title" hidden>
+      <header class="exam-top">
+        <button type="button" id="btn-archive-home" class="btn-back">처음으로</button>
+        <h2 id="archive-title" class="exam-progress" tabindex="-1">기록 보관함</h2>
+      </header>
+
+      <div class="ledger">
+        <p class="ledger-label">지금까지 아낀 돈</p>
+        <p id="archive-saved" class="ledger-saved"></p>
+        <p id="archive-counts" class="ledger-counts"></p>
+      </div>
+
+      <p id="archive-empty" class="archive-empty">아직 접수된 사건이 없습니다</p>
+      <ol id="archive-list" class="case-list"></ol>
+
+      <div class="archive-clear">
+        <button type="button" id="btn-archive-clear" class="btn-link">기록 전체 삭제</button>
+        <div id="archive-confirm" class="archive-confirm" hidden>
+          <p>기록을 전부 지웁니다. 되돌릴 수 없습니다.</p>
+          <div class="archive-confirm-row">
+            <button type="button" id="btn-archive-yes" class="btn btn-danger">지웁니다</button>
+            <button type="button" id="btn-archive-no" class="btn">그만둡니다</button>
+          </div>
+        </div>
       </div>
     </section>
 
