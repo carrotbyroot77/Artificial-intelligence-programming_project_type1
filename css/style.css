@@ -312,6 +312,8 @@ button { cursor: pointer; touch-action: manipulation; }
 .btn-sound[aria-pressed="true"] .sound-mute,
 .btn-sound[aria-pressed="false"] .sound-wave { display: none; }
 .btn-sound[aria-pressed="false"] { border-style: dashed; color: var(--ink-soft); }
+/* 음악 버튼은 세 가지다: 잔잔한 곡(테두리만) · 긴박한 곡(속을 채움) · 꺼짐(빗금) */
+.btn-sound[data-music="tense"] { background: var(--ink); color: var(--paper); }
 /* 입정 화면에서는 남색 머리의 왼쪽 위([기록 보관함]의 맞은편)에 둔다 */
 .sound-set--head {
   position: absolute;
@@ -324,6 +326,11 @@ button { cursor: pointer; touch-action: manipulation; }
 }
 .sound-set--head .btn-sound:active { background: rgba(246, 241, 231, 0.14); }
 .sound-set--head .btn-sound[aria-pressed="false"] { color: var(--paper-soft); }
+.sound-set--head .btn-sound[data-music="tense"] {
+  border-color: var(--paper);
+  background: var(--paper);
+  color: var(--navy);
+}
 
 /* 저울: 가격이 없으면 살랑살랑 흔들리고(--sway), 가격을 적으면 그 값만큼 기운다.
    기울기(--lean)와 접시 위치(--drop, --pull)는 app.js가 가격으로 계산해 넣는다. */

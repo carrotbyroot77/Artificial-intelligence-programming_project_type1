@@ -72,6 +72,9 @@ const GAVEL_HIT_MS = 480; // 2D 선고에서 판사봉이 받침에 닿는 때(C
 const VERDICT_SOUND_MS = { allow: [180, 230], hold: [800, 0], reject: [136, 200] };
 const OBJECTION_HIT_MS = 160; // "이의 있음!" 도장이 찍히는 때
 const VERDICT_TUNE_S = 1.4; // 판결문이 나타난 뒤 판결 가락이 끝나기를 기다렸다가 배경 음악을 잇는 시간(초)
+// 음악 버튼: 누를 때마다 잔잔한 곡 → 꺼짐 → 긴박한 곡 → 잔잔한 곡
+const MUSIC_NEXT = { calm: 'off', off: 'tense', tense: 'calm' };
+const MUSIC_LABELS = { calm: '배경 음악: 잔잔한 곡', tense: '배경 음악: 긴박한 곡', off: '배경 음악: 꺼짐' };
 const REACTION_SOUNDS = ['react0', 'react1', 'react2']; // 방청석 반응: 점수별
 const GAVEL_SOUNDS = { knock: 'gavel', ruling: 'gavelBig' }; // 3D의 판사봉
 const RARE_SOUNDS = { cat: 'meow', blackout: 'beep', courier: 'doorbell' }; // 희귀 사건의 불청객
@@ -255,7 +258,14 @@ function quiet(name) {
 
 function renderSound() {
   for (const button of el.soundToggles) button.setAttribute('aria-pressed', String(sfx.isEnabled()));
-  for (const button of el.musicToggles) button.setAttribute('aria-pressed', String(sfx.isMusicOn()));
+  // 음악 버튼은 세 가지다(잔잔한 곡 · 긴박한 곡 · 꺼짐). 모양은 CSS가 data-music으로 가른다.
+  const style = sfx.musicStyle();
+  for (const button of el.musicToggles) {
+    button.dataset.music = style;
+    button.setAttribute('aria-pressed', String(style !== 'off'));
+    button.setAttribute('aria-label', MUSIC_LABELS[style]);
+    button.title = MUSIC_LABELS[style];
+  }
 }
 
 function toggleSound() {
@@ -267,9 +277,9 @@ function toggleSound() {
 }
 
 function toggleMusic() {
-  const on = !sfx.isMusicOn();
-  sfx.setMusic(on);
-  setMusic(on);
+  const style = MUSIC_NEXT[sfx.musicStyle()];
+  sfx.setMusic(style);
+  setMusic(style);
   renderSound();
 }
 

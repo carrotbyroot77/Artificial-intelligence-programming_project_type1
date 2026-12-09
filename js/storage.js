@@ -10,7 +10,10 @@ export const WAGE_MAX = 9_999_999; // 시급(원)
 const VERDICT_VALUES = ['allow', 'hold', 'reject'];
 const QUESTION_KEYS = QUESTIONS.map((q) => q.key);
 
-const emptyStore = () => ({ wage: null, sound: true, music: true, seq: 0, cases: [] });
+// 배경 음악(6-6): 잔잔한 곡 · 긴박한 곡 · 꺼짐
+const MUSIC_STYLES = ['calm', 'tense', 'off'];
+
+const emptyStore = () => ({ wage: null, sound: true, music: 'calm', seq: 0, cases: [] });
 
 // 저장소에 쓰지 못했을 때만 쓰는 임시 보관. 화면을 닫으면 사라진다.
 let fallback = null;
@@ -75,9 +78,10 @@ function cleanStore(raw) {
   const seq = isWholeBetween(raw.seq, 0, Number.MAX_SAFE_INTEGER) ? raw.seq : 0;
   const wage = isWholeBetween(raw.wage, 1, WAGE_MAX) ? raw.wage : null;
 
-  // 효과음과 배경 음악(6-6): 끈 적이 없으면 켠 것으로 본다
+  // 효과음(6-6): 끈 적이 없으면 켠 것으로 본다
   const sound = raw.sound !== false;
-  const music = raw.music !== false;
+  // 배경 음악(6-6): 고른 적이 없으면 잔잔한 곡이다. 예전에는 켬(true) · 끔(false)으로 저장했다
+  const music = raw.music === false ? 'off' : MUSIC_STYLES.includes(raw.music) ? raw.music : 'calm';
 
   // 순번이 사건 수보다 작으면 사건번호가 겹칠 수 있으므로 맞춘다.
   return { wage, sound, music, seq: Math.max(seq, cases.length), cases };
@@ -218,15 +222,15 @@ export function setSound(value) {
   return store.sound;
 }
 
-/** 배경 음악을 켜 두었는가(PLAN.md 6-6). 고른 적이 없으면 켜져 있다. */
+/** 고른 배경 음악(PLAN.md 6-6): 'calm' 잔잔한 곡 · 'tense' 긴박한 곡 · 'off' 꺼짐. 고른 적이 없으면 'calm' */
 export function getMusic() {
   return read().music;
 }
 
-/** 배경 음악을 켜거나 끈 것을 기억한다. */
+/** 고른 배경 음악을 기억한다. */
 export function setMusic(value) {
   const store = read();
-  store.music = value !== false;
+  store.music = MUSIC_STYLES.includes(value) ? value : 'calm';
   write(store);
   return store.music;
 }
