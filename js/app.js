@@ -183,6 +183,33 @@ const formatDate = (date) => `${date.getFullYear()}. ${date.getMonth() + 1}. ${d
 function show(name) {
   for (const [key, section] of Object.entries(screens)) section.hidden = key !== name;
   window.scrollTo(0, 0);
+  placeCourt();
+}
+
+/* ───────── 9. 3D 법정 ───────── */
+
+// 3D 장면. 불러오지 못했거나 WebGL을 못 쓰는 기기에서는 null로 남고, 2D 화면 그대로 동작한다.
+let court = null;
+
+// 지금 보이는 화면에 3D 자리가 있으면 캔버스를 그리로 옮기고, 없으면 거둔다.
+function placeCourt() {
+  if (court === null) return;
+  const screen = Object.values(screens).find((section) => !section.hidden);
+  const slot = screen?.querySelector('.scene-slot') ?? null;
+  if (slot) court.attach(slot);
+  else court.detach();
+}
+
+// 첫 화면이 뜬 뒤에 Three.js와 장면을 불러온다.
+async function loadCourt() {
+  try {
+    const { createCourt } = await import('./scene.js');
+    court = createCourt({ still: reducedMotion.matches });
+  } catch {
+    court = null;
+  }
+  if (court !== null) document.documentElement.dataset.scene = 'on'; // 화면 배치가 3D 자리를 내어 준다
+  placeCourt();
 }
 
 function replay(node, className) {
@@ -951,3 +978,10 @@ el.archiveNo.addEventListener('click', cancelClear);
 
 renderEntry();
 restoreWage();
+
+// 3D는 급하지 않다. 화면이 다 뜨고 한가할 때 불러온다.
+reducedMotion.addEventListener('change', () => court?.setStill(reducedMotion.matches));
+const whenIdle = window.requestIdleCallback ?? ((task) => window.setTimeout(task, 300));
+const startCourt = () => whenIdle(loadCourt, { timeout: 1500 });
+if (document.readyState === 'complete') startCourt();
+else window.addEventListener('load', startCourt, { once: true });
