@@ -1,12 +1,14 @@
-// 소리(PLAN.md 6-6). 소리 파일 없이 Web Audio로 그 자리에서 만들어 낸다.
+// 소리(PLAN.md 6-6): 효과음과 배경 음악. 소리 파일 없이 Web Audio로 그 자리에서 만들어 낸다.
 //
-// createSound({ enabled })가 돌려주는 것
+// createSound({ enabled, music })가 돌려주는 것
 //   wake()             화면을 누를 때마다 부른다. 브라우저는 누른 뒤에만 소리를 허락한다
-//   play(이름, 옵션)    한 번 나고 끝나는 소리. 옵션의 delay(초)만큼 늦출 수 있다
-//   start(이름, 옵션)   멈출 수 있는 이어지는 소리. { stop() }을 돌려준다(못 내면 null)
-//   setEnabled(켬) · isEnabled()
+//   play(이름, 옵션)    한 번 나고 끝나는 효과음. 옵션의 delay(초)만큼 늦출 수 있다
+//   start(이름, 옵션)   멈출 수 있는 이어지는 효과음. { stop() }을 돌려준다(못 내면 null)
+//   setEnabled(켬) · isEnabled()      효과음 켜고 끄기
+//   setMusic(켬) · isMusicOn()        배경 음악 켜고 끄기
+//   setScene(곡, 기다림)               지금 깔 곡('lobby' · 'exam'). null이면 음악이 멎는다
 //
-// 소리 하나하나는 아래 VOICES에 있다. 모두 (rig, 시작 시각, 옵션)을 받는 함수다.
+// 효과음 하나하나는 아래 VOICES에, 배경 음악의 악보는 SONGS에 있다.
 //
 // 만드는 원칙(기계음처럼 들리지 않게)
 //   · 두드리는 소리(판사봉 · 나무 건반 · 북)는 음을 미끄러뜨리지 않는다. 음이 미끄러지면 전자 북 · 전자음처럼 들린다
@@ -14,6 +16,7 @@
 //   · 잡음은 원래 잡음인 소리(부딪는 순간의 "딱", 종이, "쉿")에만 쓴다
 
 const MASTER = 0.7; // 전체 크기
+const MUSIC = 0.34; // 배경 음악의 크기(효과음을 1로 볼 때)
 const HALL_SECONDS = 1.1; // 법정의 울림이 남는 시간
 const CURVE_RATE = 500; // 잘게 끊어 치는 소리의 크기 곡선: 1초에 점 500개
 const WAKE_GRACE_MS = 250; // 깨우는 중에 부탁받은 소리를 받아 주는 시간
@@ -50,7 +53,11 @@ function hall(ctx) {
   return buffer;
 }
 
-/** 소리가 지나가는 길: dry(그대로)와 wet(울림) → 전체 크기 → 너무 큰 소리 누르기 → 스피커 */
+/**
+ * 소리가 지나가는 길: dry(그대로)와 wet(울림) → 전체 크기 → 너무 큰 소리 누르기 → 스피커
+ * 효과음의 길(dry · wet)과 배경 음악의 길(music.dry · music.wet)이 따로 있다.
+ * 그래서 한쪽만 끌 수 있고, 끄면 그쪽의 울림까지 함께 끊긴다.
+ */
 export function buildRig(ctx) {
   const limiter = ctx.createDynamicsCompressor();
   limiter.threshold.value = -12;
@@ -61,16 +68,23 @@ export function buildRig(ctx) {
 
   const master = ctx.createGain();
   master.gain.value = MASTER;
-  const reverb = ctx.createConvolver();
-  reverb.buffer = hall(ctx);
-  const wet = ctx.createGain();
-  wet.gain.value = 0.5;
-
-  wet.connect(reverb);
-  reverb.connect(master);
   master.connect(limiter);
   limiter.connect(ctx.destination);
-  return { ctx, dry: master, wet };
+
+  const room = hall(ctx);
+  const lane = (level) => {
+    const dry = ctx.createGain();
+    dry.gain.value = level;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.5;
+    const reverb = ctx.createConvolver();
+    reverb.buffer = room;
+    wet.connect(reverb);
+    reverb.connect(dry);
+    dry.connect(master);
+    return { ctx, dry, wet };
+  };
+  return { ...lane(1), music: lane(MUSIC) };
 }
 
 // 소리를 길에 올린다. wet만큼은 울림으로도 보낸다.
@@ -177,7 +191,7 @@ function crackle(rig, t, { seconds, hits, peak, filters, wet = 0, sharp = 0.014 
   source.stop(t + seconds + 0.05);
 }
 
-// 따로 멈출 수 있는 갈래. 이어지는 소리(북 연타 · 시계)가 여기에 올라탄다.
+// 따로 멈출 수 있는 갈래. 이어지는 소리(북 연타 · 시계 · 배경 음악)가 여기에 올라탄다.
 function branch(rig) {
   const { ctx } = rig;
   const dry = ctx.createGain();
@@ -235,6 +249,12 @@ function bar(rig, t, freq, { peak = 0.2, decay = 0.5, wet = 0.25 } = {}) {
   tone(rig, t, { from: freq, peak, attack: 0.003, decay, wet });
   tone(rig, t, { from: freq * 4, peak: peak * 0.2, attack: 0.002, decay: decay * 0.25, wet });
   tone(rig, t, { from: freq * 10, peak: peak * 0.05, attack: 0.001, decay: decay * 0.08, wet });
+}
+
+// 퉁기는 낮은 현(베이스): 세모 물결의 높은 쪽을 깎아 둥글게 하고, 한 옥타브 위를 얹어 작은 스피커에서도 들리게 한다.
+function pluck(rig, t, freq, { peak = 0.2, decay = 0.4 } = {}) {
+  tone(rig, t, { type: 'triangle', from: freq, peak, attack: 0.005, decay, filter: { type: 'lowpass', from: 900 } });
+  tone(rig, t, { from: freq * 2, peak: peak * 0.4, attack: 0.004, decay: decay * 0.6 });
 }
 
 // 낮은 북 한 번: 가죽의 울림 셋(1 : 1.5 : 2)과 채가 닿는 소리
@@ -306,16 +326,17 @@ export const VOICES = {
   },
 
   // 답을 골랐을 때의 반응(나무 건반). 0점: 내려가는 낮은 두 음 / 1점: 한 음 / 2점: 올라가는 밝은 두 음
+  // 심문 곡(라단조) 위에서 울리므로 그 조의 음(파 · 레 · 라)만 쓴다. 다른 음을 쓰면 음악과 어긋난다.
   react0(rig, t) {
-    bar(rig, t, 329.6, { peak: 0.2, decay: 0.4 });
-    bar(rig, t + 0.14, 246.9, { peak: 0.2, decay: 0.6 });
+    bar(rig, t, 349.2, { peak: 0.2, decay: 0.4 });
+    bar(rig, t + 0.14, 293.7, { peak: 0.2, decay: 0.6 });
   },
   react1(rig, t) {
     bar(rig, t, 440, { peak: 0.2, decay: 0.45 });
   },
   react2(rig, t) {
-    bar(rig, t, 659.3, { peak: 0.19, decay: 0.4 });
-    bar(rig, t + 0.1, 987.8, { peak: 0.19, decay: 0.6 });
+    bar(rig, t, 880, { peak: 0.19, decay: 0.4 });
+    bar(rig, t + 0.1, 1174.7, { peak: 0.19, decay: 0.6 });
   },
 
   // 돌발 상황 "잠깐!": 관현악이 한꺼번에 치는 "쾅"
@@ -547,30 +568,215 @@ export const VOICES = {
   },
 };
 
+/* ───────── 배경 음악 ───────── */
+
+const BEAT = 0.54; // 한 박의 길이(초). 1분에 111박쯤
+const SWING = 0.62; // 한 박을 둘로 나눌 때 앞쪽이 차지하는 몫. 절반보다 크면 건들건들 걷는 느낌이 난다
+const AHEAD = 0.4; // 이만큼 앞의 음까지 미리 걸어 둔다(초)
+const BAR_STEPS = 8; // 한 마디는 여덟 칸(반 박 여덟 개)
+
+// 악보. 줄 하나가 한 마디, 칸 하나가 반 박이다. "-"는 쉼, "+"는 함께 치는 음.
+// bass 퉁기는 낮은 현 / comp 박 사이에 넣는 화음 / lead 나무 건반의 가락 / beat 나무 박자(x 또렷하게 · o 작게)
+export const SONGS = {
+  // 입정 화면 · 판결문 · 기록 보관함: 느긋한 대기실 곡(바장조)
+  lobby: {
+    bass: [
+      'F2 - - - C3 - - -',
+      'D2 - - - A2 - - -',
+      'Bb1 - - - F2 - - -',
+      'C2 - - - G2 - - -',
+      'F2 - - - C3 - - -',
+      'D2 - - - A2 - - -',
+      'Bb1 - - - C2 - - -',
+      'F2 - - - - - C2 -',
+    ],
+    comp: [
+      '- - A4+C5 - - - A4+C5 -',
+      '- - F4+A4 - - - F4+A4 -',
+      '- - D4+F4 - - - D4+F4 -',
+      '- - E4+G4 - - - E4+G4 -',
+      '- - A4+C5 - - - A4+C5 -',
+      '- - F4+A4 - - - F4+A4 -',
+      '- - D4+F4 - - - E4+G4 -',
+      '- - A4+C5 - - - - -',
+    ],
+    lead: [
+      'A5 - - G5 F5 - - -',
+      'A5 - - G5 D5 - - -',
+      'D6 - - C6 F5 - - -',
+      'G5 - A5 - C6 - - -',
+      'A5 - - C6 F5 - - -',
+      'D6 - - C6 A5 - - -',
+      'D6 - Bb5 - G5 - E5 -',
+      'F5 - - - - - - -',
+    ],
+    beat: Array(8).fill('- - o - - - o -'),
+  },
+  // 심문: 살금살금 캐묻는 곡(라단조, 한 박에 한 걸음씩 걸어가는 베이스)
+  exam: {
+    bass: [
+      'D2 - F2 - A2 - F2 -',
+      'D2 - F2 - A2 - C3 -',
+      'Bb1 - D2 - F2 - D2 -',
+      'A1 - C#2 - E2 - A2 -',
+      'D2 - F2 - A2 - F2 -',
+      'D2 - F2 - A2 - C3 -',
+      'G2 - Bb2 - D3 - Bb2 -',
+      'A2 - G2 - F2 - E2 -',
+    ],
+    lead: [
+      '- - D5 F5 A5 - - -',
+      '- G5 F5 - D5 - - -',
+      '- - D5 F5 Bb5 - A5 -',
+      'G5 - E5 - C#5 - A4 -',
+      '- - D5 F5 A5 - D6 -',
+      '- C6 A5 - F5 - - -',
+      '- - G5 Bb5 D6 - Bb5 -',
+      'A5 - - E5 C#5 - - -',
+    ],
+    beat: Array(8).fill('- o x o - o x o'),
+  },
+};
+
+// 악보를 칸마다 하나씩 꺼내 쓰는 목록으로 펼친다(쉼은 null).
+const SCORES = Object.fromEntries(
+  Object.entries(SONGS).map(([name, parts]) => [
+    name,
+    Object.fromEntries(
+      Object.entries(parts).map(([part, bars]) => [
+        part,
+        bars.flatMap((bar) => bar.split(' ')).map((token) => (token === '-' ? null : token)),
+      ]),
+    ),
+  ]),
+);
+const SONG_STEPS = SONGS.lobby.bass.length * BAR_STEPS;
+
+// 음이름('D5' · 'Bb4' · 'C#5')을 주파수로 바꾼다.
+const SEMITONE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+function pitch(name) {
+  const [, letter, mark, octave] = name.match(/^([A-G])([#b]?)(\d)$/);
+  const midi = 12 * (Number(octave) + 1) + SEMITONE[letter] + (mark === '#' ? 1 : mark === 'b' ? -1 : 0);
+  return 440 * 2 ** ((midi - 69) / 12);
+}
+
+// 악기별로 한 칸을 연주한다. force: 이번에 치는 세기(조금씩 다르다)
+const PLAYERS = {
+  bass: (rig, t, token, force) => pluck(rig, t, pitch(token), { peak: 0.2 * force }),
+  comp: (rig, t, token, force) => {
+    for (const name of token.split('+')) bar(rig, t, pitch(name), { peak: 0.08 * force, decay: 0.35, wet: 0.3 });
+  },
+  lead: (rig, t, token, force) => bar(rig, t, pitch(token), { peak: 0.17 * force, decay: 0.6, wet: 0.3 }),
+  beat: (rig, t, token, force) =>
+    knock(
+      rig,
+      t,
+      token === 'x'
+        ? { pitch: 1150, power: 0.16 * force, ring: 0.4, wet: 0.15 }
+        : { pitch: 1700, power: 0.07 * force, ring: 0.3, wet: 0 },
+    ),
+};
+
+/** 곡이 시작한 뒤로 index번째 칸이 울리는 때(초). 뒤쪽 반 박은 SWING만큼 늦게 온다. */
+export function stepAt(index) {
+  return Math.floor(index / 2) * BEAT + (index % 2 ? SWING * BEAT : 0);
+}
+
+/** 곡(scene)의 index번째 칸을 시각 t에 연주한다. 끝까지 가면 처음으로 돌아간다. */
+export function playStep(rig, scene, index, t) {
+  const score = SCORES[scene];
+  const step = index % SONG_STEPS;
+  const pass = Math.floor(index / SONG_STEPS);
+  for (const [part, tokens] of Object.entries(score)) {
+    const token = tokens[step];
+    if (token === null) continue;
+    // 세 번에 한 번은 앞의 네 마디에서 가락이 쉬어 간다(같은 가락만 되풀이되면 금세 물린다).
+    if (part === 'lead' && pass % 3 === 2 && step < SONG_STEPS / 2) continue;
+    // 사람이 치는 것처럼 박자와 세기가 조금씩 흔들린다.
+    PLAYERS[part](rig, t + Math.random() * 0.008, token, 0.86 + Math.random() * 0.14);
+  }
+}
+
+// 악단: 곡 하나를 멈출 때까지 되풀이해 연주한다. 조금 앞의 음까지만 미리 걸어 두고 자주 들여다본다.
+function startBand(lane, scene, wait) {
+  const voice = branch(lane);
+  const { ctx } = lane;
+  let index = 0;
+  let origin = ctx.currentTime + 0.08 + wait;
+  const pump = () => {
+    if (ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    // 밀렸으면(화면이 가려져 한동안 들여다보지 못함) 지나간 음을 몰아 치지 않고 지금부터 잇는다.
+    if (origin + stepAt(index) < now) origin = now + 0.05 - stepAt(index);
+    while (origin + stepAt(index) < now + AHEAD) {
+      playStep(voice, scene, index, origin + stepAt(index));
+      index += 1;
+    }
+  };
+  pump();
+  const timer = globalThis.setInterval(pump, 90);
+  return {
+    scene,
+    stop() {
+      globalThis.clearInterval(timer);
+      voice.stop(0.25);
+    },
+  };
+}
+
 /* ───────── 켜고 끄기 ───────── */
 
-export function createSound({ enabled = true } = {}) {
+export function createSound({ enabled = true, music = true } = {}) {
   const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext;
-  let on = enabled;
+  let on = enabled; // 효과음
+  let tune = music; // 배경 음악
+  let scene = null; // 지금 깔 곡. null이면 음악이 멎는다
+  let band = null; // 연주 중인 악단
   let rig = null;
   // 깨우기 시작한 직후(같은 손가락이 부른 소리)만 미리 받아 둔다. 깨어나자마자 난다.
   // 더 오래 받아 두면 잠든 동안 쌓인 소리가 깨어날 때 한꺼번에 터진다.
   let graceUntil = 0;
 
+  // 배경 음악을 지금 상태(켬 · 곡 · 소리가 깨어 있는가)에 맞춘다. 이미 맞으면 건드리지 않는다.
+  function conduct(wait = 0) {
+    const want = tune && rig !== null && rig.ctx.state === 'running' ? scene : null;
+    if ((band?.scene ?? null) === want) return;
+    band?.stop();
+    band = want === null ? null : startBand(rig.music, want, wait);
+  }
+
   // 소리를 깨운다. 화면을 누른 그 순간에 불러야 브라우저가 허락한다.
   function wake() {
-    if (!on || !Context) return;
+    if (!(on || tune) || !Context) return;
     try {
-      if (rig === null) rig = buildRig(new Context());
+      if (rig === null) {
+        rig = buildRig(new Context());
+        rig.dry.gain.value = on ? 1 : 0;
+      }
       const { ctx } = rig;
       // 아직 잠들어 있으면 누를 때마다 다시 깨운다(누르기 시작할 때는 허락하지 않고 손을 뗄 때 허락하는 기기가 있다).
       if (ctx.state !== 'running' && !document.hidden) {
         graceUntil = performance.now() + WAKE_GRACE_MS;
-        ctx.resume().catch(() => {});
+        ctx
+          .resume()
+          .then(() => conduct())
+          .catch(() => {});
+      } else {
+        conduct();
       }
     } catch {
       rig = null; // 소리를 낼 수 없는 기기: 조용히 넘어간다
+      band = null;
     }
+  }
+
+  // 효과음도 음악도 꺼졌으면 소리 장치를 닫는다. 다시 켜면 새로 만든다.
+  function rest() {
+    if (on || tune || rig === null) return;
+    band?.stop();
+    band = null;
+    rig.ctx.close().catch(() => {});
+    rig = null;
   }
 
   const ready = () => on && rig !== null && (rig.ctx.state === 'running' || performance.now() < graceUntil);
@@ -600,13 +806,22 @@ export function createSound({ enabled = true } = {}) {
     isEnabled: () => on,
     setEnabled(value) {
       on = value;
-      if (on) {
-        wake();
-      } else if (rig !== null) {
-        // 끄면 울리던 소리까지 곧바로 끊는다. 다시 켜면 새로 만든다.
-        rig.ctx.close().catch(() => {});
-        rig = null;
-      }
+      if (on) wake();
+      // 끄면 울리던 효과음까지 곧바로 끊는다(효과음의 길을 막는다).
+      if (rig !== null) rig.dry.gain.setTargetAtTime(on ? 1 : 0, rig.ctx.currentTime, 0.01);
+      rest();
+    },
+    isMusicOn: () => tune,
+    setMusic(value) {
+      tune = value;
+      if (tune) wake();
+      conduct();
+      rest();
+    },
+    // wait: 새 곡을 이만큼(초) 기다렸다가 시작한다
+    setScene(name, wait = 0) {
+      scene = name;
+      conduct(wait);
     },
   };
 }

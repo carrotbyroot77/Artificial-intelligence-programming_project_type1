@@ -32,6 +32,8 @@ import {
   setWage,
   getSound,
   setSound,
+  getMusic,
+  setMusic,
 } from './storage.js';
 import { createSound } from './sound.js';
 
@@ -69,6 +71,7 @@ const GAVEL_HIT_MS = 480; // 2D 선고에서 판사봉이 받침에 닿는 때(C
 // 선고 막에 도장이 나타난 뒤 [도장이 찍히는 때, 판결 소리가 시작하는 때](ms). 보류는 도장이 망설이는 동안 소리가 먼저 난다
 const VERDICT_SOUND_MS = { allow: [180, 230], hold: [800, 0], reject: [136, 200] };
 const OBJECTION_HIT_MS = 160; // "이의 있음!" 도장이 찍히는 때
+const VERDICT_TUNE_S = 1.4; // 판결문이 나타난 뒤 판결 가락이 끝나기를 기다렸다가 배경 음악을 잇는 시간(초)
 const REACTION_SOUNDS = ['react0', 'react1', 'react2']; // 방청석 반응: 점수별
 const GAVEL_SOUNDS = { knock: 'gavel', ruling: 'gavelBig' }; // 3D의 판사봉
 const RARE_SOUNDS = { cat: 'meow', blackout: 'beep', courier: 'doorbell' }; // 희귀 사건의 불청객
@@ -190,6 +193,7 @@ const el = {
   incidentRulingText: $('#incident-ruling-text'),
 
   soundToggles: [...document.querySelectorAll('[data-sound-toggle]')],
+  musicToggles: [...document.querySelectorAll('[data-music-toggle]')],
 
   ceremony: $('#ceremony'),
   ceremonyStage: $('#ceremony .scene-slot'),
@@ -233,12 +237,15 @@ function show(name) {
   for (const [key, section] of Object.entries(screens)) section.hidden = key !== name;
   window.scrollTo(0, 0);
   placeCourt();
+  // 6-6. 배경 음악: 심문 곡은 질문이 뜰 때 건다(renderQuestion). 나머지 화면은 대기실 곡이다.
+  // 판결문에서는 판결 가락이 끝난 뒤에 시작한다(대기실 곡이 이미 흐르고 있으면 그대로 둔다).
+  if (name !== 'exam') sfx.setScene('lobby', name === 'verdict' ? VERDICT_TUNE_S : 0);
 }
 
 /* ───────── 6-6. 소리 ───────── */
 
-// 소리를 낼 수 없는 기기나 꺼 둔 때에는 play · start가 아무 일도 하지 않는다.
-const sfx = createSound({ enabled: getSound() });
+// 소리를 낼 수 없는 기기나 꺼 둔 때에는 play · start · setScene이 아무 일도 하지 않는다.
+const sfx = createSound({ enabled: getSound(), music: getMusic() });
 
 // 이어지는 소리를 멈춘다.
 function quiet(name) {
@@ -247,8 +254,8 @@ function quiet(name) {
 }
 
 function renderSound() {
-  const on = sfx.isEnabled();
-  for (const button of el.soundToggles) button.setAttribute('aria-pressed', String(on));
+  for (const button of el.soundToggles) button.setAttribute('aria-pressed', String(sfx.isEnabled()));
+  for (const button of el.musicToggles) button.setAttribute('aria-pressed', String(sfx.isMusicOn()));
 }
 
 function toggleSound() {
@@ -257,6 +264,13 @@ function toggleSound() {
   setSound(on);
   renderSound();
   sfx.play('on'); // 켰을 때만 들린다
+}
+
+function toggleMusic() {
+  const on = !sfx.isMusicOn();
+  sfx.setMusic(on);
+  setMusic(on);
+  renderSound();
 }
 
 /* ───────── 9. 3D 법정 ───────── */
@@ -473,6 +487,7 @@ function resetEntry() {
 /* ───────── 심문 ───────── */
 
 function renderQuestion() {
+  sfx.setScene('exam'); // 이미 심문 곡이 흐르고 있으면 그대로 이어진다
   const question = QUESTIONS[state.step];
   el.progress.textContent = `${state.appeal ? '항소심' : '심문'} ${state.step + 1}/${QUESTIONS.length}`;
   el.pips.forEach((pip, i) => {
@@ -598,6 +613,7 @@ function startIncident() {
   const { kind } = incident;
   state.phase = 'incident';
   incident.done = true; // [이전]으로 돌아가 다시 답해도 또 일어나지 않는다
+  sfx.setScene(null); // 음악이 뚝 멎는다
 
   let title;
   let tape = '돌발 상황';
@@ -792,6 +808,7 @@ function skipRuling() {
 
 function deliverVerdict() {
   state.phase = 'sentencing';
+  sfx.setScene(null); // 선고는 음악 없이 한다
   const result = judge(state.answers);
 
   // 판결을 보관함에 저장한다. 사건번호와 선고 시각은 저장소가 붙여 돌려준다.
@@ -1146,6 +1163,7 @@ for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'])
   window.addEventListener(type, sfx.wake, { capture: true, passive: true });
 }
 el.soundToggles.forEach((button) => button.addEventListener('click', toggleSound));
+el.musicToggles.forEach((button) => button.addEventListener('click', toggleMusic));
 document.addEventListener('click', (event) => {
   const button = event.target.closest('button');
   if (button && !button.matches(OWN_SOUND)) sfx.play('tap');
@@ -1166,6 +1184,7 @@ el.archiveNo.addEventListener('click', cancelClear);
 renderEntry();
 restoreWage();
 renderSound();
+sfx.setScene('lobby'); // 화면을 처음 누르면 대기실 곡이 시작한다
 
 // 3D는 급하지 않다. 화면이 다 뜨고 한가할 때 불러온다.
 reducedMotion.addEventListener('change', () => court?.setStill(reducedMotion.matches));

@@ -1,4 +1,4 @@
-// localStorage 읽기·쓰기(PLAN.md 7번). 키 하나(salmal.v1)에 JSON으로 저장한다({ wage, sound, seq, cases }).
+// localStorage 읽기·쓰기(PLAN.md 7번). 키 하나(salmal.v1)에 JSON으로 저장한다({ wage, sound, music, seq, cases }).
 // 읽기에 실패하거나 데이터가 깨져 있어도 앱이 멈추지 않게 빈 상태로 돌아간다.
 import { QUESTIONS } from './judge.js';
 
@@ -10,7 +10,7 @@ export const WAGE_MAX = 9_999_999; // 시급(원)
 const VERDICT_VALUES = ['allow', 'hold', 'reject'];
 const QUESTION_KEYS = QUESTIONS.map((q) => q.key);
 
-const emptyStore = () => ({ wage: null, sound: true, seq: 0, cases: [] });
+const emptyStore = () => ({ wage: null, sound: true, music: true, seq: 0, cases: [] });
 
 // 저장소에 쓰지 못했을 때만 쓰는 임시 보관. 화면을 닫으면 사라진다.
 let fallback = null;
@@ -75,10 +75,12 @@ function cleanStore(raw) {
   const seq = isWholeBetween(raw.seq, 0, Number.MAX_SAFE_INTEGER) ? raw.seq : 0;
   const wage = isWholeBetween(raw.wage, 1, WAGE_MAX) ? raw.wage : null;
 
-  const sound = raw.sound !== false; // 소리(6-6): 끈 적이 없으면 켠 것으로 본다
+  // 효과음과 배경 음악(6-6): 끈 적이 없으면 켠 것으로 본다
+  const sound = raw.sound !== false;
+  const music = raw.music !== false;
 
   // 순번이 사건 수보다 작으면 사건번호가 겹칠 수 있으므로 맞춘다.
-  return { wage, sound, seq: Math.max(seq, cases.length), cases };
+  return { wage, sound, music, seq: Math.max(seq, cases.length), cases };
 }
 
 function read() {
@@ -203,17 +205,30 @@ export function setWage(value) {
   return store.wage;
 }
 
-/** 소리를 켜 두었는가(PLAN.md 6-6). 고른 적이 없으면 켜져 있다. */
+/** 효과음을 켜 두었는가(PLAN.md 6-6). 고른 적이 없으면 켜져 있다. */
 export function getSound() {
   return read().sound;
 }
 
-/** 소리를 켜거나 끈 것을 기억한다. */
+/** 효과음을 켜거나 끈 것을 기억한다. */
 export function setSound(value) {
   const store = read();
   store.sound = value !== false;
   write(store);
   return store.sound;
+}
+
+/** 배경 음악을 켜 두었는가(PLAN.md 6-6). 고른 적이 없으면 켜져 있다. */
+export function getMusic() {
+  return read().music;
+}
+
+/** 배경 음악을 켜거나 끈 것을 기억한다. */
+export function setMusic(value) {
+  const store = read();
+  store.music = value !== false;
+  write(store);
+  return store.music;
 }
 
 /** 보관함 상단의 요약: 기각으로 아낀 돈과 판결별 건수 */

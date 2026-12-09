@@ -15,8 +15,12 @@
     <!-- 3-1. 입정 -->
     <section id="screen-entry" class="screen screen-entry" aria-labelledby="court-title">
       <header class="court-head">
-        <!-- 6-6. 소리 켜고 끄기(심문 화면과 보관함에도 있다). 꺼져 있으면 스피커 옆에 ×가 보인다 -->
-        <button type="button" class="btn-sound btn-sound--head" data-sound-toggle aria-pressed="true" aria-label="소리"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="sound-body" d="M3.5 9.5h3.6l4.9-4v13l-4.9-4H3.5z"/><path class="sound-wave" d="M15.3 9.2a4 4 0 0 1 0 5.6M17.9 6.6a7.6 7.6 0 0 1 0 10.8"/><path class="sound-mute" d="m15.6 9.6 4.8 4.8m0-4.8-4.8 4.8"/></svg></button>
+        <!-- 6-6. 효과음(스피커)과 배경 음악(음표) 켜고 끄기. 심문 화면과 보관함에도 있다.
+             꺼져 있으면 스피커 옆에 ×가 보이고, 음표에는 빗금이 그어진다 -->
+        <div class="sound-set sound-set--head">
+          <button type="button" class="btn-sound" data-sound-toggle aria-pressed="true" aria-label="효과음"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="sound-body" d="M3.5 9.5h3.6l4.9-4v13l-4.9-4H3.5z"/><path class="sound-wave" d="M15.3 9.2a4 4 0 0 1 0 5.6M17.9 6.6a7.6 7.6 0 0 1 0 10.8"/><path class="sound-mute" d="m15.6 9.6 4.8 4.8m0-4.8-4.8 4.8"/></svg></button>
+          <button type="button" class="btn-sound" data-music-toggle aria-pressed="true" aria-label="배경 음악"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.3 17.2V6.3l8.4-1.9v10.9"/><ellipse class="sound-body" cx="7.2" cy="17.2" rx="2.1" ry="1.7"/><ellipse class="sound-body" cx="15.6" cy="15.3" rx="2.1" ry="1.7"/><path class="sound-mute" d="M4.5 3.5l15 17"/></svg></button>
+        </div>
         <button type="button" id="btn-archive" class="btn-archive">기록 보관함</button>
         <!-- 살까(장바구니) 말까(동전) 사이에서 흔들리는 저울. 가격을 적으면 그 값만큼 기운다 -->
         <svg class="scales" viewBox="0 0 120 92" aria-hidden="true" focusable="false">
@@ -93,7 +97,10 @@
       <header class="exam-top">
         <button type="button" id="btn-back" class="btn-back">이전</button>
         <p id="exam-progress" class="exam-progress">심문 1/5</p>
-        <button type="button" class="btn-sound" data-sound-toggle aria-pressed="true" aria-label="소리"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="sound-body" d="M3.5 9.5h3.6l4.9-4v13l-4.9-4H3.5z"/><path class="sound-wave" d="M15.3 9.2a4 4 0 0 1 0 5.6M17.9 6.6a7.6 7.6 0 0 1 0 10.8"/><path class="sound-mute" d="m15.6 9.6 4.8 4.8m0-4.8-4.8 4.8"/></svg></button>
+        <div class="sound-set">
+          <button type="button" class="btn-sound" data-sound-toggle aria-pressed="true" aria-label="효과음"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="sound-body" d="M3.5 9.5h3.6l4.9-4v13l-4.9-4H3.5z"/><path class="sound-wave" d="M15.3 9.2a4 4 0 0 1 0 5.6M17.9 6.6a7.6 7.6 0 0 1 0 10.8"/><path class="sound-mute" d="m15.6 9.6 4.8 4.8m0-4.8-4.8 4.8"/></svg></button>
+          <button type="button" class="btn-sound" data-music-toggle aria-pressed="true" aria-label="배경 음악"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.3 17.2V6.3l8.4-1.9v10.9"/><ellipse class="sound-body" cx="7.2" cy="17.2" rx="2.1" ry="1.7"/><ellipse class="sound-body" cx="15.6" cy="15.3" rx="2.1" ry="1.7"/><path class="sound-mute" d="M4.5 3.5l15 17"/></svg></button>
+        </div>
       </header>
       <ol id="exam-pips" class="pips" aria-hidden="true">
         <li></li><li></li><li></li><li></li><li></li>
@@ -174,7 +181,10 @@
       <header class="exam-top">
         <button type="button" id="btn-archive-home" class="btn-back">처음으로</button>
         <h2 id="archive-title" class="exam-progress" tabindex="-1">기록 보관함</h2>
-        <button type="button" class="btn-sound" data-sound-toggle aria-pressed="true" aria-label="소리"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="sound-body" d="M3.5 9.5h3.6l4.9-4v13l-4.9-4H3.5z"/><path class="sound-wave" d="M15.3 9.2a4 4 0 0 1 0 5.6M17.9 6.6a7.6 7.6 0 0 1 0 10.8"/><path class="sound-mute" d="m15.6 9.6 4.8 4.8m0-4.8-4.8 4.8"/></svg></button>
+        <div class="sound-set">
+          <button type="button" class="btn-sound" data-sound-toggle aria-pressed="true" aria-label="효과음"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="sound-body" d="M3.5 9.5h3.6l4.9-4v13l-4.9-4H3.5z"/><path class="sound-wave" d="M15.3 9.2a4 4 0 0 1 0 5.6M17.9 6.6a7.6 7.6 0 0 1 0 10.8"/><path class="sound-mute" d="m15.6 9.6 4.8 4.8m0-4.8-4.8 4.8"/></svg></button>
+          <button type="button" class="btn-sound" data-music-toggle aria-pressed="true" aria-label="배경 음악"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.3 17.2V6.3l8.4-1.9v10.9"/><ellipse class="sound-body" cx="7.2" cy="17.2" rx="2.1" ry="1.7"/><ellipse class="sound-body" cx="15.6" cy="15.3" rx="2.1" ry="1.7"/><path class="sound-mute" d="M4.5 3.5l15 17"/></svg></button>
+        </div>
       </header>
 
       <div class="ledger">

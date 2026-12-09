@@ -279,13 +279,19 @@ button { cursor: pointer; touch-action: manipulation; }
 }
 .btn-archive:active { background: rgba(246, 241, 231, 0.14); }
 
-/* 6-6. 소리 버튼: 스피커 그림. 꺼져 있으면 소리 물결 대신 ×가 보인다 */
+/* 6-6. 소리 버튼 둘: 효과음(스피커)과 배경 음악(음표).
+   꺼져 있으면 스피커에는 소리 물결 대신 ×가 보이고, 음표에는 빗금이 그어진다 */
+.sound-set {
+  display: flex;
+  gap: 4px;
+  justify-self: end;
+}
 .btn-sound {
   display: inline-grid;
   place-items: center;
-  justify-self: end;
-  width: 48px;
-  height: 48px;
+  /* 폭 320px의 심문 화면에서도 [이전] · "항소심 5/5"와 한 줄에 들어가는 크기 */
+  width: clamp(40px, 11.5vw, 44px);
+  height: clamp(40px, 11.5vw, 44px);
   padding: 0;
   border: 2px solid var(--ink);
   border-radius: 50%;
@@ -294,8 +300,8 @@ button { cursor: pointer; touch-action: manipulation; }
 }
 .btn-sound:active { background: rgba(31, 27, 22, 0.08); }
 .btn-sound svg {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.9;
@@ -307,17 +313,17 @@ button { cursor: pointer; touch-action: manipulation; }
 .btn-sound[aria-pressed="false"] .sound-wave { display: none; }
 .btn-sound[aria-pressed="false"] { border-style: dashed; color: var(--ink-soft); }
 /* 입정 화면에서는 남색 머리의 왼쪽 위([기록 보관함]의 맞은편)에 둔다 */
-.btn-sound--head {
+.sound-set--head {
   position: absolute;
   top: calc(10px + env(safe-area-inset-top, 0px));
   left: 12px;
-  width: 44px;
-  height: 44px;
+}
+.sound-set--head .btn-sound {
   border: 1.5px solid var(--paper-soft);
   color: var(--paper);
 }
-.btn-sound--head:active { background: rgba(246, 241, 231, 0.14); }
-.btn-sound--head[aria-pressed="false"] { color: var(--paper-soft); }
+.sound-set--head .btn-sound:active { background: rgba(246, 241, 231, 0.14); }
+.sound-set--head .btn-sound[aria-pressed="false"] { color: var(--paper-soft); }
 
 /* 저울: 가격이 없으면 살랑살랑 흔들리고(--sway), 가격을 적으면 그 값만큼 기운다.
    기울기(--lean)와 접시 위치(--drop, --pull)는 app.js가 가격으로 계산해 넣는다. */
@@ -530,6 +536,22 @@ button { cursor: pointer; touch-action: manipulation; }
   font-weight: 800;
   letter-spacing: 0.5px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 기록 보관함: [처음으로]와 소리 버튼 둘이 윗줄을 채우므로 제목은 아랫줄에 둔다(좁은 화면에서 제목이 꺾이지 않게) */
+#screen-archive .exam-top {
+  grid-template-columns: 1fr auto;
+  row-gap: 10px;
+}
+#screen-archive .exam-progress {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  justify-self: center;
+}
+/* 폭이 아주 좁으면 심문 화면의 [이전] · "항소심 5/5" · 소리 버튼 사이를 조금 좁힌다 */
+@media (max-width: 340px) {
+  .exam-top { column-gap: 4px; }
+  .sound-set { gap: 2px; }
 }
 .pips { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .pips li { height: 6px; border-radius: 3px; background: var(--ink-line); transition: background-color 0.2s ease; }
