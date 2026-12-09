@@ -8,7 +8,7 @@
 //   setMusic(켬) · isMusicOn()        배경 음악 켜고 끄기
 //   setScene(곡, 기다림)               지금 깔 곡('lobby' · 'exam'). null이면 음악이 멎는다
 //
-// 효과음 하나하나는 아래 VOICES에, 배경 음악의 악보는 SONGS에 있다.
+// 효과음 하나하나는 아래 VOICES에, 배경 음악의 악보(화음)는 SONGS에 있다.
 //
 // 만드는 원칙(기계음처럼 들리지 않게)
 //   · 두드리는 소리(판사봉 · 나무 건반 · 북)는 음을 미끄러뜨리지 않는다. 음이 미끄러지면 전자 북 · 전자음처럼 들린다
@@ -16,7 +16,7 @@
 //   · 잡음은 원래 잡음인 소리(부딪는 순간의 "딱", 종이, "쉿")에만 쓴다
 
 const MASTER = 0.7; // 전체 크기
-const MUSIC = 0.34; // 배경 음악의 크기(효과음을 1로 볼 때)
+const MUSIC = 0.22; // 배경 음악의 크기(효과음을 1로 볼 때). 잔잔하게 깔리도록 작게 둔다
 const HALL_SECONDS = 1.1; // 법정의 울림이 남는 시간
 const CURVE_RATE = 500; // 잘게 끊어 치는 소리의 크기 곡선: 1초에 점 500개
 const WAKE_GRACE_MS = 250; // 깨우는 중에 부탁받은 소리를 받아 주는 시간
@@ -249,12 +249,6 @@ function bar(rig, t, freq, { peak = 0.2, decay = 0.5, wet = 0.25 } = {}) {
   tone(rig, t, { from: freq, peak, attack: 0.003, decay, wet });
   tone(rig, t, { from: freq * 4, peak: peak * 0.2, attack: 0.002, decay: decay * 0.25, wet });
   tone(rig, t, { from: freq * 10, peak: peak * 0.05, attack: 0.001, decay: decay * 0.08, wet });
-}
-
-// 퉁기는 낮은 현(베이스): 세모 물결의 높은 쪽을 깎아 둥글게 하고, 한 옥타브 위를 얹어 작은 스피커에서도 들리게 한다.
-function pluck(rig, t, freq, { peak = 0.2, decay = 0.4 } = {}) {
-  tone(rig, t, { type: 'triangle', from: freq, peak, attack: 0.005, decay, filter: { type: 'lowpass', from: 900 } });
-  tone(rig, t, { from: freq * 2, peak: peak * 0.4, attack: 0.004, decay: decay * 0.6 });
 }
 
 // 낮은 북 한 번: 가죽의 울림 셋(1 : 1.5 : 2)과 채가 닿는 소리
@@ -570,87 +564,42 @@ export const VOICES = {
 
 /* ───────── 배경 음악 ───────── */
 
-const BEAT = 0.54; // 한 박의 길이(초). 1분에 111박쯤
-const SWING = 0.62; // 한 박을 둘로 나눌 때 앞쪽이 차지하는 몫. 절반보다 크면 건들건들 걷는 느낌이 난다
+// 잔잔하게 깔리는 음악이다. 박자를 치는 악기 없이, 천천히 차오르는 화음 위에 부드러운 건반이 드문드문 얹힌다.
+const STEP = 0.4; // 한 칸(반 박)의 길이(초). 1분에 75박
+const BAR_STEPS = 8; // 한 마디는 여덟 칸
 const AHEAD = 0.4; // 이만큼 앞의 음까지 미리 걸어 둔다(초)
-const BAR_STEPS = 8; // 한 마디는 여덟 칸(반 박 여덟 개)
 
-// 악보. 줄 하나가 한 마디, 칸 하나가 반 박이다. "-"는 쉼, "+"는 함께 치는 음.
-// bass 퉁기는 낮은 현 / comp 박 사이에 넣는 화음 / lead 나무 건반의 가락 / beat 나무 박자(x 또렷하게 · o 작게)
+// 건반의 가락이 쓰는 음. 다섯 음(파 솔 라 도 레)뿐이라 아래 악보의 어느 화음 위에서도 부딪치지 않는다.
+const SCALE = ['A4', 'C5', 'D5', 'F5', 'G5', 'A5', 'C6', 'D6'];
+// 마디의 칸마다 건반이 음을 칠 확률. 첫 박과 셋째 박에 주로 치고 나머지는 가끔만 친다.
+const CHANCE = [0.85, 0, 0.15, 0.2, 0.55, 0, 0.3, 0.12];
+const REST_CHANCE = 0.2; // 건반이 한 마디를 통째로 쉬어 가는 확률
+
+// 악보. 줄 하나가 한 마디다: [낮은 음, 깔리는 화음, 가락이 첫 박에 내려앉는 음이름]
 export const SONGS = {
-  // 입정 화면 · 판결문 · 기록 보관함: 느긋한 대기실 곡(바장조)
-  lobby: {
-    bass: [
-      'F2 - - - C3 - - -',
-      'D2 - - - A2 - - -',
-      'Bb1 - - - F2 - - -',
-      'C2 - - - G2 - - -',
-      'F2 - - - C3 - - -',
-      'D2 - - - A2 - - -',
-      'Bb1 - - - C2 - - -',
-      'F2 - - - - - C2 -',
-    ],
-    comp: [
-      '- - A4+C5 - - - A4+C5 -',
-      '- - F4+A4 - - - F4+A4 -',
-      '- - D4+F4 - - - D4+F4 -',
-      '- - E4+G4 - - - E4+G4 -',
-      '- - A4+C5 - - - A4+C5 -',
-      '- - F4+A4 - - - F4+A4 -',
-      '- - D4+F4 - - - E4+G4 -',
-      '- - A4+C5 - - - - -',
-    ],
-    lead: [
-      'A5 - - G5 F5 - - -',
-      'A5 - - G5 D5 - - -',
-      'D6 - - C6 F5 - - -',
-      'G5 - A5 - C6 - - -',
-      'A5 - - C6 F5 - - -',
-      'D6 - - C6 A5 - - -',
-      'D6 - Bb5 - G5 - E5 -',
-      'F5 - - - - - - -',
-    ],
-    beat: Array(8).fill('- - o - - - o -'),
-  },
-  // 심문: 살금살금 캐묻는 곡(라단조, 한 박에 한 걸음씩 걸어가는 베이스)
-  exam: {
-    bass: [
-      'D2 - F2 - A2 - F2 -',
-      'D2 - F2 - A2 - C3 -',
-      'Bb1 - D2 - F2 - D2 -',
-      'A1 - C#2 - E2 - A2 -',
-      'D2 - F2 - A2 - F2 -',
-      'D2 - F2 - A2 - C3 -',
-      'G2 - Bb2 - D3 - Bb2 -',
-      'A2 - G2 - F2 - E2 -',
-    ],
-    lead: [
-      '- - D5 F5 A5 - - -',
-      '- G5 F5 - D5 - - -',
-      '- - D5 F5 Bb5 - A5 -',
-      'G5 - E5 - C#5 - A4 -',
-      '- - D5 F5 A5 - D6 -',
-      '- C6 A5 - F5 - - -',
-      '- - G5 Bb5 D6 - Bb5 -',
-      'A5 - - E5 C#5 - - -',
-    ],
-    beat: Array(8).fill('- o x o - o x o'),
-  },
+  // 입정 화면 · 판결문 · 기록 보관함: 따뜻하고 편안한 곡(바장조)
+  lobby: [
+    ['F2', 'A3 C4 G4', 'ACF'],
+    ['D2', 'A3 C4 F4', 'DFA'],
+    ['Bb1', 'C4 D4 F4', 'DFC'],
+    ['C2', 'G3 C4 D4', 'CDG'],
+    ['F2', 'C4 G4 A4', 'ACF'],
+    ['D2', 'C4 F4 A4', 'DFA'],
+    ['Bb1', 'D4 F4 A4', 'DFA'],
+    ['C2', 'G3 D4 G4', 'CDG'],
+  ],
+  // 심문: 같은 악기로, 조금 더 차분한 곡(라단조)
+  exam: [
+    ['D2', 'A3 C4 F4', 'DFA'],
+    ['D2', 'A3 D4 F4', 'DA'],
+    ['Bb1', 'C4 D4 F4', 'DF'],
+    ['C2', 'G3 C4 D4', 'CG'],
+    ['D2', 'C4 F4 A4', 'DFA'],
+    ['G2', 'D4 F4 G4', 'DG'],
+    ['Bb1', 'D4 F4 A4', 'FA'],
+    ['C2', 'G3 D4 G4', 'CDG'],
+  ],
 };
-
-// 악보를 칸마다 하나씩 꺼내 쓰는 목록으로 펼친다(쉼은 null).
-const SCORES = Object.fromEntries(
-  Object.entries(SONGS).map(([name, parts]) => [
-    name,
-    Object.fromEntries(
-      Object.entries(parts).map(([part, bars]) => [
-        part,
-        bars.flatMap((bar) => bar.split(' ')).map((token) => (token === '-' ? null : token)),
-      ]),
-    ),
-  ]),
-);
-const SONG_STEPS = SONGS.lobby.bass.length * BAR_STEPS;
 
 // 음이름('D5' · 'Bb4' · 'C#5')을 주파수로 바꾼다.
 const SEMITONE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -660,47 +609,84 @@ function pitch(name) {
   return 440 * 2 ** ((midi - 69) / 12);
 }
 
-// 악기별로 한 칸을 연주한다. force: 이번에 치는 세기(조금씩 다르다)
-const PLAYERS = {
-  bass: (rig, t, token, force) => pluck(rig, t, pitch(token), { peak: 0.2 * force }),
-  comp: (rig, t, token, force) => {
-    for (const name of token.split('+')) bar(rig, t, pitch(name), { peak: 0.08 * force, decay: 0.35, wet: 0.3 });
-  },
-  lead: (rig, t, token, force) => bar(rig, t, pitch(token), { peak: 0.17 * force, decay: 0.6, wet: 0.3 }),
-  beat: (rig, t, token, force) =>
-    knock(
-      rig,
-      t,
-      token === 'x'
-        ? { pitch: 1150, power: 0.16 * force, ring: 0.4, wet: 0.15 }
-        : { pitch: 1700, power: 0.07 * force, ring: 0.3, wet: 0 },
-    ),
-};
-
-/** 곡이 시작한 뒤로 index번째 칸이 울리는 때(초). 뒤쪽 반 박은 SWING만큼 늦게 온다. */
-export function stepAt(index) {
-  return Math.floor(index / 2) * BEAT + (index % 2 ? SWING * BEAT : 0);
+// 깔리는 화음의 음 하나: 천천히 차올랐다가 다음 화음 아래로 천천히 사라진다.
+// 살짝 어긋난 물결 둘을 겹쳐 따뜻하게 하고, 높은 쪽을 깎아 둥글게 한다.
+// 한 옥타브 위를 조금 얹는다(휴대폰의 작은 스피커는 낮은 음을 잘 내지 못한다).
+function pad(rig, t, freq, seconds) {
+  tone(rig, t, { from: freq * 2, peak: 0.007, attack: 0.8, hold: seconds - 0.8, decay: 2, wet: 0.5 });
+  for (const detune of [-5, 5]) {
+    tone(rig, t, {
+      type: 'triangle',
+      from: freq,
+      detune,
+      peak: 0.016,
+      attack: 0.8,
+      hold: seconds - 0.8,
+      decay: 2,
+      filter: { type: 'lowpass', from: 1400 },
+      wet: 0.5,
+    });
+  }
 }
 
-/** 곡(scene)의 index번째 칸을 시각 t에 연주한다. 끝까지 가면 처음으로 돌아간다. */
-export function playStep(rig, scene, index, t) {
-  const score = SCORES[scene];
-  const step = index % SONG_STEPS;
-  const pass = Math.floor(index / SONG_STEPS);
-  for (const [part, tokens] of Object.entries(score)) {
-    const token = tokens[step];
-    if (token === null) continue;
-    // 세 번에 한 번은 앞의 네 마디에서 가락이 쉬어 간다(같은 가락만 되풀이되면 금세 물린다).
-    if (part === 'lead' && pass % 3 === 2 && step < SONG_STEPS / 2) continue;
-    // 사람이 치는 것처럼 박자와 세기가 조금씩 흔들린다.
-    PLAYERS[part](rig, t + Math.random() * 0.008, token, 0.86 + Math.random() * 0.14);
-  }
+// 부드러운 건반: 둥글게 시작해 길게 울리다 사라진다(나무 건반보다 훨씬 무르게 친다).
+function keys(rig, t, freq, peak) {
+  tone(rig, t, { from: freq, peak, attack: 0.014, decay: 2, wet: 0.5 });
+  tone(rig, t, { from: freq * 2, peak: peak * 0.16, attack: 0.014, decay: 1, wet: 0.5 });
+  tone(rig, t, { from: freq * 3, peak: peak * 0.04, attack: 0.012, decay: 0.5, wet: 0.5 });
+}
+
+// 아래에 깔리는 낮은 음. 한 옥타브 위를 조금 얹어 작은 스피커에서도 느껴지게 한다.
+function hum(rig, t, freq, seconds) {
+  tone(rig, t, { from: freq, peak: 0.04, attack: 0.1, hold: seconds * 0.5, decay: seconds * 0.7 });
+  tone(rig, t, { from: freq * 2, peak: 0.018, attack: 0.1, hold: seconds * 0.4, decay: seconds * 0.6 });
+}
+
+/** 곡이 시작한 뒤로 index번째 칸이 울리는 때(초) */
+export function stepAt(index) {
+  return index * STEP;
+}
+
+/**
+ * 곡(scene)을 연주하는 연주자. 돌려주는 함수를 (rig, index, t)로 부르면 index번째 칸을 시각 t에 연주한다.
+ * 화음은 악보대로 되풀이되고, 건반의 가락은 그때그때 지어낸다.
+ */
+export function player(scene) {
+  const song = SONGS[scene];
+  const seconds = STEP * BAR_STEPS;
+  let at = 3; // 건반이 방금 친 음(SCALE의 몇 번째인가). 가운데에서 시작한다
+  let resting = false; // 이 마디는 건반이 쉰다
+
+  // 방금 친 음에서 가까운 음으로 옮겨 간다. home이 있으면 그 음이름들 가운데에서만 고른다.
+  const move = (home) => {
+    const near = SCALE.map((_, i) => i).filter(
+      (i) => i !== at && Math.abs(i - at) <= 2 && (!home || home.includes(SCALE[i][0])),
+    );
+    if (near.length > 0) at = near[Math.floor(Math.random() * near.length)];
+    return pitch(SCALE[at]);
+  };
+
+  return (rig, index, t) => {
+    const step = index % BAR_STEPS;
+    const count = Math.floor(index / BAR_STEPS);
+    const [low, chord, home] = song[count % song.length];
+    if (step === 0) {
+      hum(rig, t, pitch(low), seconds);
+      for (const name of chord.split(' ')) pad(rig, t, pitch(name), seconds);
+      // 첫 마디는 화음만 깔아 조용히 들어오고, 그 뒤로도 가끔 한 마디씩 쉬어 간다.
+      resting = count === 0 || Math.random() < REST_CHANCE;
+    }
+    if (resting || Math.random() >= CHANCE[step]) return;
+    // 사람이 치는 것처럼 때와 세기가 조금씩 다르다. 첫 박에는 그 화음에 들어 있는 음에 내려앉는다.
+    keys(rig, t + Math.random() * 0.015, move(step === 0 ? home : null), 0.085 * (0.7 + Math.random() * 0.3));
+  };
 }
 
 // 악단: 곡 하나를 멈출 때까지 되풀이해 연주한다. 조금 앞의 음까지만 미리 걸어 두고 자주 들여다본다.
 function startBand(lane, scene, wait) {
   const voice = branch(lane);
   const { ctx } = lane;
+  const play = player(scene);
   let index = 0;
   let origin = ctx.currentTime + 0.08 + wait;
   const pump = () => {
@@ -709,7 +695,7 @@ function startBand(lane, scene, wait) {
     // 밀렸으면(화면이 가려져 한동안 들여다보지 못함) 지나간 음을 몰아 치지 않고 지금부터 잇는다.
     if (origin + stepAt(index) < now) origin = now + 0.05 - stepAt(index);
     while (origin + stepAt(index) < now + AHEAD) {
-      playStep(voice, scene, index, origin + stepAt(index));
+      play(voice, index, origin + stepAt(index));
       index += 1;
     }
   };
@@ -719,7 +705,7 @@ function startBand(lane, scene, wait) {
     scene,
     stop() {
       globalThis.clearInterval(timer);
-      voice.stop(0.25);
+      voice.stop(0.5);
     },
   };
 }

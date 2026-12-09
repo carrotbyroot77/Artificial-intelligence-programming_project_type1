@@ -613,7 +613,7 @@ function startIncident() {
   const { kind } = incident;
   state.phase = 'incident';
   incident.done = true; // [이전]으로 돌아가 다시 답해도 또 일어나지 않는다
-  sfx.setScene(null); // 음악이 뚝 멎는다
+  sfx.setScene(null); // 음악이 멎는다
 
   let title;
   let tape = '돌발 상황';
