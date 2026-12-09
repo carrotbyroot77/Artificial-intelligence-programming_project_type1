@@ -70,7 +70,7 @@ const GAVEL_HIT_MS = 480; // 2D 선고에서 판사봉이 받침에 닿는 때(C
 const VERDICT_SOUND_MS = { allow: [180, 230], hold: [800, 0], reject: [136, 200] };
 const OBJECTION_HIT_MS = 160; // "이의 있음!" 도장이 찍히는 때
 const REACTION_SOUNDS = ['react0', 'react1', 'react2']; // 방청석 반응: 점수별
-const GAVEL_SOUNDS = { tap: 'gavelTap', knock: 'gavel', ruling: 'gavelBig' }; // 3D의 판사봉
+const GAVEL_SOUNDS = { knock: 'gavel', ruling: 'gavelBig' }; // 3D의 판사봉
 const RARE_SOUNDS = { cat: 'meow', blackout: 'beep', courier: 'doorbell' }; // 희귀 사건의 불청객
 const RULING_SOUNDS = {
   sustained: 'good',
@@ -220,8 +220,8 @@ const state = {
   toastTimer: null,
   shotUrl: null, // 화면에 띄운 이미지의 주소. 닫을 때 지운다
   skipAt: 0, // 이 시각 뒤에 누른 것만 "넘기기"로 친다
-  // 이어지는 소리: 대응을 기다리는 시계 · 방청석의 웅성거림 · 최후 변론의 북 연타. 안 나는 중이면 null
-  loops: { clock: null, murmur: null, roll: null },
+  // 이어지는 소리: 대응을 기다리는 시계 · 최후 변론의 북 연타. 안 나는 중이면 null
+  loops: { clock: null, roll: null },
 };
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -538,7 +538,6 @@ function proceed() {
     state.phase = 'asking';
     state.step += 1;
     renderQuestion();
-    sfx.play('ask');
   } else {
     deliverVerdict();
   }
@@ -612,7 +611,6 @@ function startIncident() {
   } else if (kind === 'uproar') {
     incident.taps = 0;
     title = '방청석이 소란스럽습니다';
-    state.loops.murmur = sfx.start('murmur');
     renderUproar();
   } else {
     const event = pickRareEvent();
@@ -671,7 +669,7 @@ function openResponse() {
   state.incidentTimer = reducedMotion.matches ? null : window.setTimeout(timeUp, INCIDENT_CHOICE_MS);
 
   if (incident.kind === 'rare') sfx.play(RARE_SOUNDS[incident.event.id]);
-  // 시간제한이 있으면 시계가 간다. 소란은 웅성거림과 판사봉으로 이미 시끄러우므로 뺀다.
+  // 시간제한이 있으면 시계가 간다. 소란은 피고가 판사봉을 두드리는 소리로 채워지므로 뺀다.
   if (state.incidentTimer !== null && incident.kind !== 'uproar') {
     state.loops.clock = sfx.start('countdown', { seconds: INCIDENT_CHOICE_MS / 1000 });
   }
@@ -736,7 +734,6 @@ function renderUproar() {
   el.incident.style.setProperty('--calm', calm);
   el.incident.style.setProperty('--noise', 1 - calm);
   el.uproarGauge.setAttribute('aria-valuenow', taps);
-  state.loops.murmur?.level(1 - calm); // 두드릴수록 웅성거림도 잦아든다
 }
 
 // 게이지가 가득 찼거나 시간이 다 됐다.
@@ -766,7 +763,6 @@ function showRuling(outcome, { ruling, note }, guardMs = SKIP_GUARD_MS) {
   el.incident.classList.add('is-ruling');
   el.incidentRuling.focus({ preventScroll: true });
   quiet('clock');
-  quiet('murmur');
   sfx.play(state.incident.event?.id === 'blackout' ? 'powerUp' : RULING_SOUNDS[outcome]); // 정전은 불이 켜진다
 
   state.skipAt = performance.now() + guardMs;
