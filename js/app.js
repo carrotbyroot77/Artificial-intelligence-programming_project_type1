@@ -17,8 +17,9 @@ import {
   settleUproar,
   pickRareEvent,
   convertFood,
+  convertWage,
 } from './judge.js';
-import { addCase, listCases, clearCases, summarize } from './storage.js';
+import { WAGE_MAX, addCase, listCases, clearCases, summarize, getWage, setWage } from './storage.js';
 
 const REACTION_MS = 1100; // 방청석 반응이 떠 있는 시간
 // 6-5. 돌발 상황(증인 출석 · 방청석 소란 · 희귀 사건)
@@ -41,6 +42,10 @@ const PRICE_DIGITS = String(PRICE_MAX).length;
 const EXAMPLE = { item: '무선 헤드폰', price: 389000 };
 const ERR_NAME = '이름도 없는 물건은 못 삽니다';
 const ERR_PRICE = '얼버무리지 말고 숫자로 대십시오';
+// 시급(선택): 적는 대로 기억하고, 판결문에 "알바 N시간 분량"으로 환산한다
+const WAGE_DIGITS = String(WAGE_MAX).length;
+const WAGE_ASK = '시급도 밝히겠습니까? (선택)';
+const WAGE_HINT = '밝히면 판결문에 알바 몇 시간 분량인지 적습니다. 다음 재판에도 기억합니다.';
 // 입정 화면의 저울: 이 가격에서 수평, 10배마다 8도씩, 최대 16도까지 기운다
 const SCALES_LEVEL_PRICE = 20_000; // 재판소 기준가: 치킨 1마리
 const SCALES_DEG_PER_TENFOLD = 8;
@@ -64,6 +69,11 @@ const el = {
   errPrice: $('#err-price'),
   start: $('#btn-start'),
   example: $('#btn-example'),
+  wageToggle: $('#btn-wage'),
+  wageSummary: $('#wage-summary'),
+  wageField: $('#wage-field'),
+  wage: $('#item-wage'),
+  wageHelp: $('#wage-help'),
   scales: $('.scales'),
 
   back: $('#btn-back'),
@@ -84,6 +94,7 @@ const el = {
   cardTitle: $('#card-title'),
   cardPrice: $('#card-price'),
   cardFood: $('#card-food'),
+  cardWage: $('#card-wage'),
   cardOrder: $('#card-order'),
   cardReason: $('#card-reason'),
   cardIncident: $('#card-incident'),
@@ -137,6 +148,7 @@ const state = {
   step: 0,
   touched: { name: false, price: false },
   priceBadChar: false,
+  wageBadChar: false,
   // asking(답을 기다림) → reacting(방청석 반응) → 가끔 incident(돌발 상황) → sentencing(변론·선고)
   phase: 'asking',
   // 이번 재판의 돌발 상황. 없으면 null, 있으면 { step, kind, done, note }에 종류별 값이 붙는다
@@ -205,17 +217,16 @@ function renderScales(price) {
   el.scales.style.setProperty('--pull', `${(SCALES_ARM * (1 - Math.cos(rad))).toFixed(2)}px`);
 }
 
-// 숫자만 남기고 천 단위 쉼표를 넣는다. 커서는 숫자 기준으로 제자리에 둔다.
-function onPriceInput(event) {
-  if (event.isComposing) return;
-  const raw = el.price.value;
-  const caret = el.price.selectionStart ?? raw.length;
+// 돈을 적는 칸: 숫자만 남기고 천 단위 쉼표를 넣는다. 커서는 숫자 기준으로 제자리에 둔다.
+// 숫자가 아닌 글자가 섞여 있었으면 true를 돌려준다.
+function formatMoneyInput(input, maxDigits) {
+  const raw = input.value;
+  const caret = input.selectionStart ?? raw.length;
   const digitsBeforeCaret = raw.slice(0, caret).replace(/\D/g, '').length;
 
-  state.priceBadChar = /[^\d,\s]/.test(raw);
-  const digits = raw.replace(/\D/g, '').replace(/^0+/, '').slice(0, PRICE_DIGITS);
+  const digits = raw.replace(/\D/g, '').replace(/^0+/, '').slice(0, maxDigits);
   const formatted = digits ? formatWon(Number(digits)) : '';
-  el.price.value = formatted;
+  input.value = formatted;
 
   let position = 0;
   let seen = 0;
@@ -223,10 +234,55 @@ function onPriceInput(event) {
     if (/\d/.test(formatted[position])) seen += 1;
     position += 1;
   }
-  if (document.activeElement === el.price) el.price.setSelectionRange(position, position);
+  if (document.activeElement === input) input.setSelectionRange(position, position);
 
+  return /[^\d,\s]/.test(raw);
+}
+
+function onPriceInput(event) {
+  if (event.isComposing) return;
+  state.priceBadChar = formatMoneyInput(el.price, PRICE_DIGITS);
   state.touched.price = true;
   renderEntry();
+}
+
+/* 시급(선택) */
+
+const readWage = () => Number(el.wage.value.replace(/\D/g, '')) || null;
+
+// 적는 대로 기억한다. 비우면 잊는다.
+function onWageInput(event) {
+  if (event.isComposing) return;
+  state.wageBadChar = formatMoneyInput(el.wage, WAGE_DIGITS);
+  setWage(readWage());
+  renderWage();
+}
+
+function renderWage() {
+  const wage = getWage();
+  el.wageSummary.textContent = wage === null ? WAGE_ASK : `시급 ${formatWon(wage)}원 기억 중`;
+  el.wageHelp.textContent = state.wageBadChar ? ERR_PRICE : WAGE_HINT;
+  el.wageHelp.classList.toggle('is-error', state.wageBadChar);
+  el.wage.setAttribute('aria-invalid', String(state.wageBadChar));
+}
+
+function toggleWage() {
+  const open = el.wageField.hidden; // 접혀 있었으면 펼친다
+  el.wageField.hidden = !open;
+  el.wageToggle.setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  el.wage.focus();
+  el.wageHelp.scrollIntoView({ block: 'nearest' }); // 안내 글까지 하단 버튼 위로 올린다
+}
+
+// 기억해 둔 시급을 칸에 다시 적고 접어 둔다(처음 열 때와 새 재판을 시작할 때).
+function restoreWage() {
+  const wage = getWage();
+  el.wage.value = wage === null ? '' : formatWon(wage);
+  state.wageBadChar = false;
+  el.wageField.hidden = true;
+  el.wageToggle.setAttribute('aria-expanded', 'false');
+  renderWage();
 }
 
 function fillExample() {
@@ -259,10 +315,11 @@ function startTrial(event) {
 }
 
 function resetEntry() {
-  el.form.reset();
+  el.form.reset(); // 시급 칸도 함께 비워지므로 아래에서 다시 적는다
   state.touched = { name: false, price: false };
   state.priceBadChar = false;
   renderEntry();
+  restoreWage();
 }
 
 /* ───────── 심문 ───────── */
@@ -601,6 +658,10 @@ function renderCard(record) {
   el.cardTitle.textContent = `${record.item} 구매 청구`;
   el.cardPrice.textContent = `${formatWon(record.price)}원`;
   el.cardFood.textContent = convertFood(record.price).text;
+  // 시급을 기억하고 있으면 알바 시간도 함께 적는다. 다시 볼 때는 지금의 시급으로 계산한다.
+  const wage = getWage();
+  el.cardWage.hidden = wage === null;
+  el.cardWage.textContent = wage === null ? '' : convertWage(record.price, wage).text;
   el.cardOrder.textContent = verdict.order;
   el.cardReason.textContent = reasonFor(record);
   el.cardIncident.hidden = !record.note;
@@ -753,6 +814,8 @@ el.name.addEventListener('keydown', (event) => {
   }
 });
 el.price.addEventListener('input', onPriceInput);
+el.wage.addEventListener('input', onWageInput);
+el.wageToggle.addEventListener('click', toggleWage);
 el.price.addEventListener('compositionend', onPriceInput);
 el.price.addEventListener('blur', () => {
   state.touched.price = true;
@@ -798,3 +861,4 @@ el.archiveYes.addEventListener('click', confirmClear);
 el.archiveNo.addEventListener('click', cancelClear);
 
 renderEntry();
+restoreWage();

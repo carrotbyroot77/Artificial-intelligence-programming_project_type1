@@ -6,6 +6,7 @@ const KEY = 'salmal.v1';
 const MAX_CASES = 100;
 const NAME_MAX = 20;
 const PRICE_MAX = 99_999_999;
+export const WAGE_MAX = 9_999_999; // 시급(원)
 const VERDICT_VALUES = ['allow', 'hold', 'reject'];
 const QUESTION_KEYS = QUESTIONS.map((q) => q.key);
 
@@ -71,7 +72,7 @@ function cleanStore(raw) {
     ? raw.cases.map(cleanCase).filter(Boolean).slice(-MAX_CASES)
     : [];
   const seq = isWholeBetween(raw.seq, 0, Number.MAX_SAFE_INTEGER) ? raw.seq : 0;
-  const wage = typeof raw.wage === 'number' && Number.isFinite(raw.wage) && raw.wage > 0 ? raw.wage : null;
+  const wage = isWholeBetween(raw.wage, 1, WAGE_MAX) ? raw.wage : null;
 
   // 순번이 사건 수보다 작으면 사건번호가 겹칠 수 있으므로 맞춘다.
   return { wage, seq: Math.max(seq, cases.length), cases };
@@ -155,6 +156,19 @@ export function addCase(draft, now = new Date()) {
 export function clearCases() {
   const store = read();
   write({ ...store, seq: 0, cases: [] });
+}
+
+/** 기억해 둔 시급(원). 없으면 null */
+export function getWage() {
+  return read().wage;
+}
+
+/** 시급을 기억한다. 1~9,999,999의 정수가 아니면 잊는다(null). 기억한 값을 돌려준다. */
+export function setWage(value) {
+  const store = read();
+  store.wage = isWholeBetween(value, 1, WAGE_MAX) ? value : null;
+  write(store);
+  return store.wage;
 }
 
 /** 보관함 상단의 요약: 기각으로 아낀 돈과 판결별 건수 */

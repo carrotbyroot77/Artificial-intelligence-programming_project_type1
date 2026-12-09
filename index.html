@@ -61,6 +61,21 @@
             </div>
             <p id="err-price" class="error" aria-live="polite"></p>
           </div>
+          <!-- 시급(선택): 접혀 있다가 누르면 펼쳐진다. 한 번 적으면 기억한다 -->
+          <div class="wage">
+            <button type="button" id="btn-wage" class="wage-toggle" aria-expanded="false" aria-controls="wage-field">
+              <span id="wage-summary">시급도 밝히겠습니까? (선택)</span>
+            </button>
+            <div id="wage-field" class="field" hidden>
+              <label for="item-wage">시급</label>
+              <div class="money">
+                <input id="item-wage" name="wage" type="text" inputmode="numeric" enterkeyhint="go"
+                       placeholder="0" aria-describedby="wage-help">
+                <span class="unit" aria-hidden="true">원</span>
+              </div>
+              <p id="wage-help" class="hint" aria-live="polite"></p>
+            </div>
+          </div>
         </div>
 
         <button type="button" id="btn-example" class="btn btn-ghost">남의 사건 구경하기</button>
@@ -112,7 +127,7 @@
           <div><dt>사건번호</dt><dd id="card-no"></dd></div>
           <div><dt>사건명</dt><dd id="card-title"></dd></div>
           <div><dt>청구 금액</dt><dd><span id="card-price" class="price-mark"></span></dd></div>
-          <div><dt>환산</dt><dd id="card-food"></dd></div>
+          <div><dt>환산</dt><dd><span id="card-food" class="card-line"></span><span id="card-wage" class="card-line" hidden></span></dd></div>
         </dl>
         <section class="card-part">
           <h3>주문</h3>

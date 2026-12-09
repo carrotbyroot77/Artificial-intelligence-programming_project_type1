@@ -21,7 +21,12 @@
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  /* 칸으로 옮겨 갈 때 하단에 고정된 버튼 밑에 깔리지 않게 그만큼 띄운다 */
+  scroll-padding-bottom: calc(var(--dock-space) + 12px);
+}
 
 body {
   margin: 0;
@@ -294,6 +299,44 @@ button { cursor: pointer; touch-action: manipulation; }
   font-weight: 700;
 }
 
+/* 시급(선택): 접수 서류 맨 아래의 접힌 줄. 누르면 펼쳐진다 */
+.wage {
+  margin: 0 -16px -8px;
+  border-top: 2px dashed var(--ink-line);
+}
+.wage-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 50px;
+  padding: 0 16px;
+  border: 0;
+  background: transparent;
+  color: var(--wood);
+  font-size: 15px;
+  font-weight: 700;
+  text-align: left;
+}
+.wage-toggle:active { background: rgba(31, 27, 22, 0.06); }
+/* 펼침 화살표 */
+.wage-toggle::after {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin: -4px 4px 0 0;
+  border-right: 2.5px solid currentColor;
+  border-bottom: 2.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 0.15s ease;
+}
+.wage-toggle[aria-expanded="true"]::after { margin-top: 4px; transform: rotate(-135deg); }
+.wage .field { padding: 2px 16px 14px; }
+.hint { margin-top: 8px; color: var(--ink-soft); font-size: 13px; line-height: 1.5; word-break: keep-all; }
+.hint.is-error { color: var(--stamp); font-size: 14px; font-weight: 700; }
+
 /* ───────── 3-2. 심문 ───────── */
 
 .screen-exam {
@@ -565,6 +608,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .card-facts div { display: grid; grid-template-columns: 5em 1fr; gap: 10px; align-items: baseline; }
 .card-facts dt { color: var(--wood); font-size: 14px; font-weight: 700; }
 .card-facts dd { font-weight: 600; }
+.card-line { display: block; } /* 환산은 치킨 아래에 알바 시간이 한 줄 더 붙는다 */
 
 .card-part { margin-top: 22px; }
 .card-part h3 {

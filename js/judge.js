@@ -59,6 +59,13 @@ export function convertFood(price) {
   return { name: unit.name, amount, text: `${unit.name} ${shown}${unit.counter} 분량` };
 }
 
+/** 가격을 일한 시간으로 바꾼다(가격 ÷ 시급, 소수 첫째 자리까지). 예: (389000, 10000) → "알바 38.9시간 분량" */
+export function convertWage(price, wage) {
+  const hours = Math.round((price * 10) / wage) / 10;
+  const shown = hours.toLocaleString('ko-KR', { maximumFractionDigits: 1 });
+  return { hours, text: `알바 ${shown}시간 분량` };
+}
+
 // 6-3. 물건의 최후 변론
 export const LAST_PLEAS = [
   '저 진짜 매일 쓰일 자신 있습니다.',
