@@ -37,6 +37,7 @@ const SKIP_GUARD_MS = 250; // 연달아 누른 손가락이 연출을 곧바로 
 const GAVEL_MS = 660; // "판결을 선고합니다"와 판사봉
 const STAMP_MS = { allow: 760, hold: 1100, reject: 820 }; // 도장 찍는 시간(보류는 망설인다)
 const CURTAIN_MS = 320; // 막이 걷히는 시간
+const STAGE_MS = 450; // 3D로 선고할 때 도장 뒤에 반응을 보여 주는 시간
 const NAME_MAX = 20;
 const PRICE_MAX = 99_999_999;
 const PRICE_DIGITS = String(PRICE_MAX).length;
@@ -147,6 +148,7 @@ const el = {
   incidentRulingText: $('#incident-ruling-text'),
 
   ceremony: $('#ceremony'),
+  ceremonyStage: $('#ceremony .scene-slot'),
   ceremonyStamp: $('#ceremony-stamp'),
   pleaWho: $('#plea-who'),
   pleaQuote: $('#plea-quote'),
@@ -192,12 +194,19 @@ function show(name) {
 let court = null;
 
 // 지금 보이는 화면에 3D 자리가 있으면 캔버스를 그리로 옮기고, 없으면 거둔다.
+// 3D로 선고하는 동안에는 막이 걷힐 때까지 선고 막에 둔다.
 function placeCourt() {
   if (court === null) return;
+  if (isStaged()) return;
   const screen = Object.values(screens).find((section) => !section.hidden);
   const slot = screen?.querySelector('.scene-slot') ?? null;
   if (slot) court.attach(slot);
   else court.detach();
+}
+
+// 선고 막이 3D 법정으로 떠 있는가
+function isStaged() {
+  return !el.ceremony.hidden && el.ceremony.classList.contains('is-staged');
 }
 
 // 첫 화면이 뜬 뒤에 Three.js와 장면을 불러온다.
@@ -799,6 +808,7 @@ function closeShot() {
 
 // 약 4초: 물건의 최후 변론(약 2.6초, 누르면 넘어감) → 선고(약 1.5초)
 // 판결문은 막이 걷힐 때 보여 준다. 그 전에는 심문 화면이 막 뒤에 있다.
+// 3D를 쓸 수 있으면 같은 차례를 3D 법정이 보여 준다(변론 plead → 판사봉 sentence → 판결 rule).
 function playCeremony(record, plea) {
   el.pleaWho.textContent = `${record.item}의 최후 변론:`;
   el.pleaQuote.textContent = `"${plea}"`;
@@ -807,6 +817,13 @@ function playCeremony(record, plea) {
   el.ceremony.dataset.verdict = record.verdict; // 도장이 찍힐 때부터 판결별 분위기가 드러난다
   el.ceremony.className = 'ceremony is-plea';
   el.ceremony.hidden = false;
+  // 3D를 쓸 수 있으면 막 전체가 법정이 되고(9번), 못 쓰면 2D 그림으로 선고한다.
+  if (court?.attach(el.ceremonyStage)) {
+    el.ceremony.classList.add('is-staged');
+    court.plead();
+  } else {
+    placeCourt(); // 캔버스를 제자리로 돌린다
+  }
 
   state.skipAt = performance.now() + SKIP_GUARD_MS;
   state.pleaTimer = window.setTimeout(pronounce, PLEA_MS);
@@ -818,15 +835,22 @@ function pronounce() {
   window.clearTimeout(state.pleaTimer);
   state.pleaTimer = null;
 
-  const stampEnd = GAVEL_MS + STAMP_MS[el.ceremony.dataset.verdict];
+  const { verdict } = el.ceremony.dataset;
+  const staged = isStaged();
+  const stampEnd = GAVEL_MS + STAMP_MS[verdict] + (staged ? STAGE_MS : 0);
   el.ceremony.classList.replace('is-plea', 'is-on');
-  window.setTimeout(() => el.ceremony.classList.add('is-stamp'), GAVEL_MS);
+  if (staged) court.sentence();
+  window.setTimeout(() => {
+    el.ceremony.classList.add('is-stamp');
+    if (staged) court.rule(verdict);
+  }, GAVEL_MS);
   window.setTimeout(() => {
     el.ceremony.classList.add('is-out');
     revealCard();
   }, stampEnd);
   window.setTimeout(() => {
     el.ceremony.hidden = true;
+    placeCourt(); // 선고 막에 있던 3D를 거둔다
   }, stampEnd + CURTAIN_MS);
 }
 

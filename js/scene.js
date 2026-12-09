@@ -70,6 +70,57 @@ const SHOTS = {
       [1.85, 2.6, 3.1],
     ],
   },
+
+  // ── 선고 막(8단계): 세로로 긴 화면 전체를 쓴다. 글이 놓일 자리(아래의 자막, 위의 도장)는 frame으로 비워 둔다 ──
+
+  // 최후 변론: 피고석 앞에서 상자를 가까이 본다. 뒤로 법대와 재판장이 올려다보인다
+  plea: {
+    at: [0.95, 1.45, 3.3],
+    look: [0.6, 1.9, -1.5],
+    sway: 0.02,
+    frame: [
+      [0, 4.3, -4.05], // 재판장 머리 위
+      [0.05, 1.1, 0.15], // 상자의 양옆
+      [1.35, 1.1, 0.15],
+      [0.7, 0.35, 0.3], // 자막 자리
+    ],
+  },
+  // 변론을 듣는 동안 여기까지 천천히 다가간다
+  pleaNear: {
+    at: [0.9, 1.45, 2.6],
+    look: [0.6, 1.9, -1.5],
+    sway: 0.02,
+    frame: [
+      [0, 4.3, -4.05],
+      [0.05, 1.1, 0.15],
+      [1.35, 1.1, 0.15],
+      [0.7, 0.45, 0.3],
+    ],
+  },
+  // 선고: 법대 아래에서 재판장과 판사봉을 올려다본다
+  bench: {
+    at: [-0.9, 1.5, 0.2],
+    look: [0.35, 2.9, -4.05],
+    sway: 0.02,
+    frame: [
+      [1.25, 4.1, -3.6], // 들어 올린 판사봉
+      [-0.9, 2.0, -2.7], // 법대
+      [1.6, 2.0, -2.7],
+      [0.3, 1.1, -2.7], // 자막 자리
+    ],
+  },
+  // 판결: 방청석 왼쪽 뒤에서 비스듬히 본 법정. 방청객이 줄지어 보이고, 위쪽 빈 벽에 도장이 찍힌다
+  gallery: {
+    at: [-7.2, 4.3, 7.6],
+    look: [0.9, 1.8, 0.4],
+    sway: 0.05,
+    frame: [
+      [-4.0, 1.1, 3.3], // 방청객 양 끝
+      [3.85, 2.7, 3.1],
+      [-0.8, 3.95, -4.05], // 재판장
+      [2, 9, -5.9], // 도장 자리
+    ],
+  },
 };
 
 const TAU = Math.PI * 2;
@@ -78,6 +129,7 @@ const TAP = 0.5; // 질문하며 톡 치는 데 걸리는 시간
 const TAP_AT = 0.45; // 질문이 뜨고 이만큼 뒤에 톡 친다
 const SLAM = 0.62; // 휘두르는 동작의 이 지점에서 판사봉이 받침에 닿는다
 const ASK_HOLD = 2.4; // 질문이 뜬 뒤 재판장 구도에 머무는 시간
+const RULING = 0.55 / SLAM; // 선고의 판사봉: 들어 올림 0.4초, 내려침 0.15초가 되는 길이
 
 /* ───────── 몸짓의 모양: 진행(0 → 1)을 받아 크기를 돌려준다. 범위 밖이면 0 ───────── */
 
@@ -205,6 +257,17 @@ export function createCourt({ still = false } = {}) {
     cut.length = length;
   }
 
+  // 움직이지 않고 그 구도로 바로 넘어간다.
+  function jump(name) {
+    const key = name === 'rest' ? rest : name;
+    eye.set(...SHOTS[key].at);
+    aim.set(...SHOTS[key].look);
+    Object.assign(lens, fitted[key]);
+    sway = SHOTS[key].sway;
+    cut.to = name;
+    cut.at = -Infinity;
+  }
+
   // 카메라를 지금 구도에 놓는다. 멈춘 장면(frozen)은 언제나 전경이다.
   function frame(t, frozen, jolt) {
     const name = frozen || cut.to === 'rest' ? rest : cut.to;
@@ -236,7 +299,11 @@ export function createCourt({ still = false } = {}) {
   /* ───────── 움직임 ───────── */
 
   // 몸짓이 시작된 시각(초). 아직 없었으면 아주 먼 과거다.
-  const cue = { ask: -99, react: -99, mood: 1, knock: -99, banged: true };
+  // swing · lift · jolt: 판사봉을 한 번 휘두르는 시간, 들어 올리는 높이, 화면이 흔들리는 폭
+  const cue = { ask: -99, react: -99, mood: 1, knock: -99, banged: true, swing: KNOCK, lift: 1.05, jolt: 0.05 };
+  // 선고(8단계)의 흐름: '' 평소 → 'plea' 최후 변론 → 'sentence' 판사봉 → 'ruled' 판결(verdict)이 났다
+  const trial = { act: '', at: -99, verdict: '' };
+  let begging = 0; // 상자가 애원하는 정도(0 ~ 1)
   // 평소 움직임의 박자를 정하는 값. 재판이 쓰는 Math.random은 건드리지 않는다.
   let rolls = 0;
   const roll = () => {
@@ -259,52 +326,82 @@ export function createCourt({ still = false } = {}) {
   function pose(t, dt) {
     const asked = t - cue.ask;
     const reacted = t - cue.react;
-    const hit = t - cue.knock - KNOCK * SLAM; // 내려친 판사봉이 받침에 닿은 뒤로 흐른 시간
+    const hit = t - cue.knock - cue.swing * SLAM; // 내려친 판사봉이 받침에 닿은 뒤로 흐른 시간
     const tapped = asked - TAP_AT - TAP * SLAM; // 톡 친 판사봉이 닿은 뒤로 흐른 시간
     const { mood } = cue;
 
+    // 선고: 변론 중에는 상자가 애원하고, 판결이 나면 모두가 판결에 맞춰 반응한다.
+    const acted = t - trial.at; // 지금 대목(변론 · 선고 · 판결)이 시작된 뒤로 흐른 시간
+    const { verdict } = trial;
+    const felt = verdict ? smooth((acted - 0.2) / 0.25) : 0; // 판결을 듣고 반응하는 정도
+    const glad = verdict === 'allow' ? felt : 0;
+    const unsure = verdict === 'hold' ? felt : 0;
+    const sunk = verdict === 'reject' ? felt : 0;
+    begging += ((trial.act === 'plea' ? 1 : 0) - begging) * Math.min(1, dt * 9);
+    const dread = trial.act === 'sentence' ? smooth(acted / 0.2) : 0; // 선고를 기다리며 굳는다
+
     // 재판장: 질문하며 몸을 숙이고 상자를 본다. 답을 들으면 방청석보다 한 박자 늦게 반응한다.
-    const lean = hold(asked / 2.3, 0.14, 0.3);
+    const lean = Math.max(hold(asked / 2.3, 0.14, 0.3), begging * 0.7); // 변론도 몸을 숙여 듣는다
     const ruling = reacted - 0.25;
+    const decided = verdict ? acted - 0.15 : -1;
     const attend = Math.max(lean, hold(ruling / 1.5, 0.15, 0.3));
     judge.torso.rotation.x = 0.02 + Math.sin(t * 1.3) * 0.008 + lean * 0.13;
     judge.head.rotation.set(
-      0.04 + lean * 0.15 + (mood === 2 ? shake(ruling / 1.1, 2) * 0.3 : 0), // 2점: 끄덕
-      Math.sin(t * 0.37) * 0.14 * (1 - attend) + attend * 0.18 + (mood === 0 ? shake(ruling / 1.2, 2.5) * 0.4 : 0), // 0점: 절레절레
-      mood === 1 ? hold(ruling / 1.5, 0.2, 0.3) * 0.24 : 0, // 1점: 갸웃
+      0.04 +
+        lean * 0.15 +
+        (mood === 2 ? shake(ruling / 1.1, 2) * 0.3 : 0) + // 2점: 끄덕
+        (verdict === 'allow' ? shake(decided / 1.3, 2.5) * 0.3 : 0), // 허가: 끄덕
+      Math.sin(t * 0.37) * 0.14 * (1 - attend) +
+        attend * 0.18 +
+        (mood === 0 ? shake(ruling / 1.2, 2.5) * 0.4 : 0) + // 0점: 절레절레
+        (verdict === 'reject' ? shake(decided / 1.3, 3) * 0.4 : 0), // 기각: 절레절레
+      (mood === 1 ? hold(ruling / 1.5, 0.2, 0.3) * 0.24 : 0) + unsure * 0.24, // 1점 · 보류: 갸웃
     );
     judge.eyes.scale.y = blink(lids.judge, t);
     judge.arm.rotation.x =
-      -judge.torso.rotation.x - swing((t - cue.knock) / KNOCK) * 1.05 - swing((asked - TAP_AT) / TAP) * 0.4;
+      -judge.torso.rotation.x - swing((t - cue.knock) / cue.swing) * cue.lift - swing((asked - TAP_AT) / TAP) * 0.4;
 
     // 상자: 언제나 앞을 본다. 기분은 머리 위의 표시(느낌표 · 물음표)와 눈(눈웃음 · 식은땀)으로 보여 준다.
     const breath = Math.sin(t * 2.1);
-    const droop = mood === 0 ? hold(reacted / 1.7, 0.12, 0.25) : 0; // 0점: 풀이 죽는다
-    const puzzled = mood === 1 ? hold(reacted / 1.5, 0.12, 0.25) : 0; // 1점: 갸웃한다
+    const droop = Math.max(mood === 0 ? hold(reacted / 1.7, 0.12, 0.25) : 0, sunk); // 0점 · 기각: 풀이 죽는다
+    const puzzled = Math.max(mood === 1 ? hold(reacted / 1.5, 0.12, 0.25) : 0, unsure); // 1점 · 보류: 갸웃한다
     const cheer = mood === 2 ? reacted / 0.9 : -1; // 2점: 신나서 뛴다
-    const joy = mood === 2 ? hold(reacted / 1.4, 0.1, 0.2) : 0;
+    const joy = Math.max(mood === 2 ? hold(reacted / 1.4, 0.1, 0.2) : 0, glad); // 2점 · 허가: 눈웃음
     const recoil = hold(tapped / 1.2, 0.08, 0.35); // 질문과 함께 판사봉이 톡 울리면 움찔 물러선다
-    const startle = hold(hit / 0.9, 0.06, 0.5); // 판사봉을 내려치면 깜짝 뛴다
+    const startle = hold(hit / 0.9, 0.06, 0.5) * (1 - felt); // 판사봉을 내려치면 깜짝 뛴다
     const hop =
-      swell(tapped / 0.28) * 0.1 + swell(hit / 0.45) * 0.45 + (during(cheer) ? Math.abs(Math.sin(cheer * TAU)) * 0.3 : 0);
+      swell(tapped / 0.28) * 0.1 +
+      swell(hit / 0.45) * 0.45 +
+      (during(cheer) ? Math.abs(Math.sin(cheer * TAU)) * 0.3 : 0) +
+      Math.abs(Math.sin(acted * 10.5)) * 0.05 * begging + // 애원하며 들썩인다
+      Math.abs(Math.sin((acted - 0.2) * 8)) * 0.32 * glad; // 허가: 판결문이 나올 때까지 폴짝폴짝
     const squash = breath * 0.015 + droop * 0.13 + swell((hit - 0.45) / 0.18) * 0.1;
     parcel.body.position.y = hop;
     parcel.body.scale.set(1 + squash * 0.6, 1 - squash, 1 + squash * 0.6);
     parcel.body.rotation.set(
-      -recoil * 0.13,
-      Math.sin(t * 0.45) * 0.22 * (1 - droop),
+      -recoil * 0.13 + begging * 0.1 - dread * 0.07, // 애원할 때는 앞으로, 선고를 기다릴 때는 뒤로 기운다
+      Math.sin(t * 0.45) * 0.22 * (1 - Math.max(droop, begging, dread)),
       (mood === 1 ? shake(reacted / 1.4, 2) * 0.22 : 0) + // 1점: 기우뚱
-        Math.sin(reacted * 14) * 0.1 * joy + // 2점: 좌우로 들썩
-        Math.sin(t * 41) * 0.012 * (droop + recoil), // 떤다
+        Math.sin(reacted * 14) * 0.1 * joy + // 2점 · 허가: 좌우로 들썩
+        Math.sin(acted * 10.5) * 0.09 * begging + // 애원: 좌우로 흔든다
+        Math.sin((acted - 0.25) * 4.4) * 0.2 * unsure + // 보류: 이쪽저쪽으로 기우뚱
+        Math.sin(t * 41) * 0.012 * (droop + recoil + dread * 1.5), // 떤다
     );
-    const wide = 1 + startle * 0.4 + recoil * 0.25;
+    const wide = 1 + startle * 0.4 + recoil * 0.25 + begging * 0.15 + dread * 0.3;
     parcel.eyes.visible = joy < 0.35;
     parcel.smiling.visible = !parcel.eyes.visible;
     parcel.eyes.scale.set(wide, wide * blink(lids.parcel, t) * (1 - droop * 0.45), 1);
-    const lift = 0.14 + breath * 0.05 + startle * 2.1 + hold(cheer, 0.15, 0.3) * 2.3 - droop * 0.1;
+    const lift =
+      0.14 +
+      breath * 0.05 +
+      startle * 2.1 +
+      hold(cheer, 0.15, 0.3) * 2.3 +
+      glad * (2.15 + Math.sin(acted * 16) * 0.2) +
+      begging * (1.45 + Math.sin(acted * 21) * 0.3) - // 애원: 팔을 들고 흔든다
+      droop * 0.1;
     parcel.arms[0].rotation.z = -lift;
     parcel.arms[1].rotation.z = lift;
-    parcel.sweat.visible = droop > 0.08;
+    parcel.sweat.visible = droop > 0.08 || begging > 0.5;
     parcel.sweat.position.y = 0.74 - ((t * 0.8) % 1) * 0.3;
     const alarmed = Math.max(recoil, startle);
     parcel.marks.position.y = 0.98 + hop;
@@ -318,9 +415,9 @@ export function createCourt({ still = false } = {}) {
       gossip.at = t + 2.5 + roll() * 5;
       gossip.pair = Math.floor(roll() * (crowd.length - 1));
     }
-    const busy = during(reacted / 1.8) || during((hit + 0.3) / 1.6);
+    const busy = during(reacted / 1.8) || during((hit + 0.3) / 1.6) || trial.act !== '';
     const murmur = busy ? 0 : hold((t - gossip.at) / 2.4, 0.2, 0.25);
-    const flinch = hold((hit - 0.03) / 0.8, 0.08, 0.6);
+    const flinch = hold((hit - 0.03) / 0.8, 0.08, 0.6) * (1 - felt);
     crowd.forEach((person, i) => {
       const beat = i * 1.9;
       let rise = swell(tapped / 0.25) * 0.03 - flinch * 0.07;
@@ -328,6 +425,7 @@ export function createCourt({ still = false } = {}) {
       let nod = -flinch * 0.32; // 놀라면 움츠린다
       let turn = Math.sin(t * 0.31 + beat) * 0.1;
       let cock = Math.sin(t * 0.53 + beat) * 0.035;
+      let slump = 0; // 윗몸을 앞으로 숙인 정도
 
       if (i === gossip.pair) {
         turn -= murmur * 0.7;
@@ -336,6 +434,20 @@ export function createCourt({ still = false } = {}) {
       } else if (i === gossip.pair + 1) {
         turn += murmur * 0.6;
         tilt += murmur * 0.08;
+      }
+
+      // 판결(8단계): 허가는 번갈아 점프, 보류는 좌우로 갸웃, 기각은 고개 숙임. 한 사람씩 조금 늦게 따라 한다.
+      const moved = verdict ? smooth((acted - 0.2 - i * 0.04) / 0.25) : 0;
+      if (verdict === 'allow') {
+        rise += Math.max(0, Math.sin((acted - 0.2) * 9 + (i % 2) * Math.PI)) * 0.34 * moved;
+      } else if (verdict === 'hold') {
+        const swayed = Math.sin((acted - 0.2) * 4.4 + (i % 2) * Math.PI) * moved;
+        cock += swayed * 0.36;
+        tilt += swayed * 0.07;
+      } else if (verdict === 'reject') {
+        nod -= moved * 0.75;
+        slump = moved * 0.3;
+        rise -= moved * 0.05;
       }
 
       if (mood === 2) {
@@ -350,12 +462,12 @@ export function createCourt({ still = false } = {}) {
       }
 
       person.group.position.y = person.baseY + rise;
-      person.group.rotation.z = tilt;
+      person.group.rotation.set(-slump, 0, tilt);
       person.head.rotation.set(nod, turn, cock);
     });
 
-    // 휴대폰: 볼거리가 생기면 들어 올려 찍는다.
-    const worthFilming = during(hit / 2.6) || (mood !== 1 && during((reacted - 0.1) / 1.7));
+    // 휴대폰: 볼거리가 생기면 들어 올려 찍는다. 선고는 처음부터 끝까지 찍는다.
+    const worthFilming = during(hit / 2.6) || (mood !== 1 && during((reacted - 0.1) / 1.7)) || trial.act !== '';
     filming += ((worthFilming ? 1 : 0) - filming) * Math.min(1, dt * 9);
     for (const person of crowd) if (person.phone) person.phone.rotation.x = -1.2 * (1 - filming);
 
@@ -369,7 +481,8 @@ export function createCourt({ still = false } = {}) {
       room.hourHand.rotation.z = (-((now.getHours() % 12) + minutes / 60) / 12) * TAU;
     }
 
-    return shake(hit / 0.3, 3) * 0.05;
+    // 기각은 도장이 내려찍힐 때 한 번 더 흔들린다.
+    return shake(hit / 0.3, 3) * cue.jolt + (verdict === 'reject' ? shake((acted - 0.12) / 0.36, 3) * 0.1 : 0);
   }
 
   /* ───────── 그리기 ───────── */
@@ -405,9 +518,9 @@ export function createCourt({ still = false } = {}) {
     renderer.render(scene, camera);
 
     pin(tag, STAND.x, STAND.y + 0.92 + parcel.body.position.y, STAND.z, tagWidth);
-    if (!cue.banged && t >= cue.knock + KNOCK * SLAM) {
+    if (!cue.banged && t >= cue.knock + cue.swing * SLAM) {
       cue.banged = true;
-      pin(bang, 0.95, DESK_TOP + 1.75, -2.9, 34); // 판사봉 위, 재판장 머리 옆
+      pin(bang, 0.95, DESK_TOP + 1.75, -2.9, bang.offsetWidth); // 판사봉 위, 재판장 머리 옆
       bang.classList.remove('is-on');
       void bang.offsetWidth; // 연달아 쳐도 처음부터 다시 튄다
       bang.classList.add('is-on');
@@ -464,18 +577,27 @@ export function createCourt({ still = false } = {}) {
     stop();
   }
 
+  // 캔버스를 그 자리에 놓는다. 거기서 움직이는 장면을 보여 줄 수 있으면 true를 돌려준다.
   function attach(slot) {
-    if (host === slot) return;
+    if (host === slot) return playing();
     detach();
     host = slot;
     host.append(canvas, tag, bang);
     if (!knocked) host.append(hint);
-    // 새 자리에서는 전경에서 시작한다
+    // 새 자리에서는 전경에서, 평소 모습으로 시작한다
     cut.to = 'rest';
     cut.at = -Infinity;
     backAt = Infinity;
+    cue.ask = -99;
+    cue.react = -99;
+    cue.knock = -99;
+    cue.banged = true;
+    trial.act = '';
+    trial.verdict = '';
+    begging = 0;
     observer.observe(host);
     resize();
+    return playing();
   }
 
   canvas.addEventListener('webglcontextlost', (event) => {
@@ -525,16 +647,40 @@ export function createCourt({ still = false } = {}) {
     knock() {
       const now = clock();
       if (!playing() || now - cue.knock < KNOCK) return false;
-      cue.knock = now;
-      cue.banged = false;
+      Object.assign(cue, { knock: now, banged: false, swing: KNOCK, lift: 1.05, jolt: 0.05 });
       knocked = true;
       hint.remove();
       return true;
     },
+
+    /* 선고(8단계). 선고 막에 놓인 뒤 차례로 부른다: plead → sentence → rule */
+
+    // 최후 변론: 상자를 가까이에서 잡고 천천히 다가간다. 상자가 팔을 들고 애원한다.
+    plead() {
+      if (!playing()) return;
+      const now = clock();
+      Object.assign(trial, { act: 'plea', at: now, verdict: '' });
+      jump('plea');
+      go('pleaNear', 3.6, now);
+      backAt = Infinity;
+    },
+    // "판결을 선고합니다": 재판장에게 다가가고, 재판장이 판사봉을 높이 들어 내려친다.
+    sentence() {
+      if (!playing()) return;
+      const now = clock();
+      Object.assign(trial, { act: 'sentence', at: now });
+      Object.assign(cue, { knock: now, banged: false, swing: RULING, lift: 1.5, jolt: 0.12 });
+      go('bench', 0.4, now);
+    },
+    // 도장이 찍힌다(allow · hold · reject): 방청석 뒤에서 본 법정으로 넘어가고 모두가 판결에 반응한다.
+    rule(verdict) {
+      if (!playing()) return;
+      Object.assign(trial, { act: 'ruled', at: clock(), verdict });
+      jump('gallery');
+    },
     // 확인용: 구도를 바로 바꿔 그대로 둔다
     cut(name) {
-      cut.to = '';
-      go(name, 0.001, clock());
+      jump(name);
       backAt = Infinity;
     },
     // 확인용: 메시 수, 한 장면을 그리는 데 든 그리기 호출 수와 삼각형 수

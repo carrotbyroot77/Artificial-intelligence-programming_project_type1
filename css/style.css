@@ -188,6 +188,33 @@ button { cursor: pointer; touch-action: manipulation; }
   0%, 100% { opacity: 0; }
   10%, 88% { opacity: 1; }
 }
+/* 선고 막(8단계): 3D로 선고할 때(is-staged)는 막 전체가 법정이다.
+   글은 아래쪽에 자막처럼 놓고, 도장은 위쪽 빈 벽에 찍는다. */
+.scene-slot--ceremony { position: absolute; inset: 0; z-index: -1; overflow: hidden; }
+/* 자막 뒤를 어둡게 한다. 도장이 찍히면 걷혀서 방청객이 보인다 */
+.scene-slot--ceremony::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 46%;
+  background: linear-gradient(to top, var(--navy) 30%, rgba(34, 48, 74, 0));
+  transition: opacity 0.18s ease;
+}
+.ceremony.is-stamp .scene-slot--ceremony::after { opacity: 0; }
+.scene-slot--ceremony .scene-tag,
+.scene-slot--ceremony .scene-hint { display: none; }
+.scene-slot--ceremony .scene-bang b { font-size: 46px; text-shadow: 3px 3px 0 var(--stamp); }
+.ceremony.is-staged {
+  align-content: end;
+  padding-bottom: max(52px, calc(env(safe-area-inset-bottom) + 30px));
+}
+.ceremony.is-staged .parcel,
+.ceremony.is-staged .gavel-stage,
+.ceremony.is-staged .ceremony-crowd { display: none; }
+.ceremony.is-staged .stamp--big,
+.ceremony.is-staged .ceremony-burst { top: 27%; }
+.ceremony.is-staged.is-stamp .ceremony-text { opacity: 0; }
+
 @media (min-height: 640px) {
   [data-scene="on"] .bench {
     display: flex;
