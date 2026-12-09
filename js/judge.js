@@ -79,6 +79,26 @@ export function pickPlea(random = Math.random) {
   return LAST_PLEAS[Math.floor(random() * LAST_PLEAS.length)];
 }
 
+// 6-4. 이스터에그 둘
+const CHEAP_PRICE = 1000; // 이 가격 이하면 물건 대신 재판부가 한마디 한다
+const CHEAP_REMARK = '이 정도는 그냥 사라고 하고 싶지만, 절차는 절차입니다.';
+const POSTSCRIPT_WORD = '치킨';
+const POSTSCRIPT = '추신: 재판부도 치킨을 좋아합니다.';
+
+/**
+ * 판결 직전의 한마디. 보통은 물건의 최후 변론이고, 1,000원 이하면 재판부의 한마디다.
+ * 돌려주는 값: { who(누구의 말인지), quote, byCourt(재판부의 말이면 true) }
+ */
+export function lastWords(item, price, random = Math.random) {
+  if (price <= CHEAP_PRICE) return { who: '재판부의 한마디:', quote: CHEAP_REMARK, byCourt: true };
+  return { who: `${item}의 최후 변론:`, quote: pickPlea(random), byCourt: false };
+}
+
+/** 판결문 끝의 추신. 물건 이름에 "치킨"이 없으면 빈 글 */
+export function postscriptFor(item) {
+  return item.includes(POSTSCRIPT_WORD) ? POSTSCRIPT : '';
+}
+
 // 6-5. 돌발 상황. 판결(judge)에는 영향을 주지 않고, 판결문의 특기 사항 한 줄로만 남는다.
 /** 종류 고르기: 10번 중 증인 출석 6번, 방청석 소란 3번, 희귀 사건 1번꼴 */
 export function pickIncidentKind(random = Math.random) {

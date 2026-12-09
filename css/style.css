@@ -771,6 +771,20 @@ button { cursor: pointer; touch-action: manipulation; }
 .card-date { font-size: 15px; }
 .card-date span { margin-right: 8px; color: var(--wood); font-size: 14px; font-weight: 700; }
 .card-note { margin-top: 12px; color: var(--ink-soft); font-size: 12px; text-align: center; }
+/* 6-4. 추신과 항소심 딱지 */
+.card-ps { margin-top: 12px; font-size: 14px; font-weight: 600; }
+.card-appeal {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 1.5px solid var(--stamp);
+  border-radius: 4px;
+  color: var(--stamp);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+  vertical-align: 1px;
+}
 
 /* 도장 */
 .stamp {
@@ -799,7 +813,12 @@ button { cursor: pointer; touch-action: manipulation; }
   border-radius: 50%;
 }
 
-.btn-card-archive { margin-top: 22px; }
+/* 카드 아래: [항소하기]와 [기록 보관함]이 나란히, 그 밑에 항소 안내 한 줄(6-4) */
+.card-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 22px; }
+.card-actions .btn { padding-inline: 8px; }
+.btn-appeal { border-color: var(--stamp); color: var(--stamp); }
+.btn-appeal[hidden] + .btn { grid-column: 1 / -1; } /* 항소심 판결문에는 [기록 보관함]만 남는다 */
+.appeal-note { grid-column: 1 / -1; color: var(--ink-soft); font-size: 13px; text-align: center; }
 
 /* 하단 고정 줄: 왼쪽에 작은 [이미지 저장], 오른쪽에 [또 살 게 있습니까?] */
 .dock--pair { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
@@ -996,6 +1015,9 @@ button { cursor: pointer; touch-action: manipulation; }
 }
 .ceremony.is-on .ceremony-text { animation: rise-in 0.3s ease backwards; }
 
+/* 6-4. 재판부가 대신 한마디 할 때는 상자 그림을 뺀다 */
+.ceremony.is-remark .parcel { display: none; }
+
 /* 6-3. 물건의 최후 변론: 피고석의 상자 */
 .plea {
   display: grid;
@@ -1085,6 +1107,14 @@ button { cursor: pointer; touch-action: manipulation; }
 @keyframes plea-countdown {
   from { transform: scaleX(1); }
   to { transform: scaleX(0); }
+}
+/* 눌러서 넘길 수 있다는 안내: 변론을 읽을 틈을 주고 조금 늦게 뜬다 */
+.plea-skip {
+  margin-top: -14px;
+  color: rgba(246, 241, 231, 0.62);
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  animation: fade-in 0.3s ease 0.6s backwards;
 }
 
 /* 판사봉 */

@@ -301,9 +301,10 @@ export function createCourt({ still = false } = {}) {
   // 몸짓이 시작된 시각(초). 아직 없었으면 아주 먼 과거다.
   // swing · lift · jolt: 판사봉을 한 번 휘두르는 시간, 들어 올리는 높이, 화면이 흔들리는 폭
   const cue = { ask: -99, react: -99, mood: 1, knock: -99, banged: true, swing: KNOCK, lift: 1.05, jolt: 0.05 };
-  // 선고(8단계)의 흐름: '' 평소 → 'plea' 최후 변론 → 'sentence' 판사봉 → 'ruled' 판결(verdict)이 났다
+  // 선고(8단계)의 흐름: '' 평소 → 'plea' 최후 변론(또는 'remark' 재판부의 한마디) → 'sentence' 판사봉 → 'ruled' 판결(verdict)이 났다
   const trial = { act: '', at: -99, verdict: '' };
   let begging = 0; // 상자가 애원하는 정도(0 ~ 1)
+  let speaking = 0; // 재판장이 한마디 하는 정도(0 ~ 1)
   // 평소 움직임의 박자를 정하는 값. 재판이 쓰는 Math.random은 건드리지 않는다.
   let rolls = 0;
   const roll = () => {
@@ -338,10 +339,12 @@ export function createCourt({ still = false } = {}) {
     const unsure = verdict === 'hold' ? felt : 0;
     const sunk = verdict === 'reject' ? felt : 0;
     begging += ((trial.act === 'plea' ? 1 : 0) - begging) * Math.min(1, dt * 9);
+    speaking += ((trial.act === 'remark' ? 1 : 0) - speaking) * Math.min(1, dt * 9);
     const dread = trial.act === 'sentence' ? smooth(acted / 0.2) : 0; // 선고를 기다리며 굳는다
 
     // 재판장: 질문하며 몸을 숙이고 상자를 본다. 답을 들으면 방청석보다 한 박자 늦게 반응한다.
-    const lean = Math.max(hold(asked / 2.3, 0.14, 0.3), begging * 0.7); // 변론도 몸을 숙여 듣는다
+    // 변론은 몸을 숙여 듣고, 한마디 할 때도 몸을 숙인다
+    const lean = Math.max(hold(asked / 2.3, 0.14, 0.3), begging * 0.7, speaking * 0.6);
     const ruling = reacted - 0.25;
     const decided = verdict ? acted - 0.15 : -1;
     const attend = Math.max(lean, hold(ruling / 1.5, 0.15, 0.3));
@@ -349,6 +352,7 @@ export function createCourt({ still = false } = {}) {
     judge.head.rotation.set(
       0.04 +
         lean * 0.15 +
+        Math.sin(acted * 9) * 0.045 * speaking + // 말하며 고개를 까딱인다
         (mood === 2 ? shake(ruling / 1.1, 2) * 0.3 : 0) + // 2점: 끄덕
         (verdict === 'allow' ? shake(decided / 1.3, 2.5) * 0.3 : 0), // 허가: 끄덕
       Math.sin(t * 0.37) * 0.14 * (1 - attend) +
@@ -595,6 +599,7 @@ export function createCourt({ still = false } = {}) {
     trial.act = '';
     trial.verdict = '';
     begging = 0;
+    speaking = 0;
     observer.observe(host);
     resize();
     return playing();
@@ -656,12 +661,17 @@ export function createCourt({ still = false } = {}) {
     /* 선고(8단계). 선고 막에 놓인 뒤 차례로 부른다: plead → sentence → rule */
 
     // 최후 변론: 상자를 가까이에서 잡고 천천히 다가간다. 상자가 팔을 들고 애원한다.
-    plead() {
+    // byCourt: 물건 대신 재판부가 한마디 할 때(6-4). 상자 대신 재판장을 올려다본다.
+    plead(byCourt = false) {
       if (!playing()) return;
       const now = clock();
-      Object.assign(trial, { act: 'plea', at: now, verdict: '' });
-      jump('plea');
-      go('pleaNear', 3.6, now);
+      Object.assign(trial, { act: byCourt ? 'remark' : 'plea', at: now, verdict: '' });
+      if (byCourt) {
+        jump('bench');
+      } else {
+        jump('plea');
+        go('pleaNear', 3.6, now);
+      }
       backAt = Infinity;
     },
     // "판결을 선고합니다": 재판장에게 다가가고, 재판장이 판사봉을 높이 들어 내려친다.

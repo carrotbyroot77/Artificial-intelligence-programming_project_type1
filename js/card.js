@@ -1,7 +1,8 @@
 // 판결문 이미지 그리기와 저장(PLAN.md 8번). Canvas 2D로 1080×1350 PNG를 만든다. 외부 라이브러리는 쓰지 않는다.
 //
 // view(화면의 판결문과 같은 글):
-//   { verdict, caseNo, title, price, conversions[], order, reason, note, closing, date, stamp }
+//   { verdict, caseNo, appeal, title, price, conversions[], order, reason, note, closing, date, stamp, postscript }
+//   appeal: 항소심이면 사건번호 옆에 딱지를 붙인다 / postscript: 추신(없으면 빈 글)
 
 const WIDTH = 1080;
 const HEIGHT = 1350;
@@ -10,9 +11,10 @@ const BAND = 26; // 카드 위쪽의 판결별 색 띠
 const CONTENT = { x: CARD.x + 74, w: CARD.w - 148 }; // 글이 놓이는 폭
 const FOOT_H = 236; // 맺음 멘트 · 선고일 · 도장이 놓이는 아래쪽 자리
 const BOTTOM_H = 64; // 맨 아랫줄
-const FOOT_TOP = CARD.y + CARD.h - BOTTOM_H - FOOT_H;
+const PS_H = 50; // 추신 한 줄(있을 때만 아래쪽 자리가 그만큼 올라간다)
 const FLOW_TOP = CARD.y + BAND + 36;
-const FLOW_BOTTOM = FOOT_TOP - 22;
+// 아래쪽 자리가 시작되는 높이
+const footTop = (view) => CARD.y + CARD.h - BOTTOM_H - FOOT_H - (view.postscript ? PS_H : 0);
 const MIN_SCALE = 0.6;
 const FLEX_MAX = 60; // 자리가 남을 때 "주문"·"이유" 앞 간격을 이만큼까지 넓힌다
 
@@ -150,6 +152,18 @@ function drawStamp(ctx, verdict, label, centerX, centerY) {
   ctx.restore();
 }
 
+// 사건번호 옆의 "항소심" 딱지: 빨간 테두리 안에 빨간 글씨
+function drawBadge(ctx, text, x, middle, size) {
+  const badgeFont = font(700, size);
+  const padX = size * 0.4;
+  const width = measure(ctx, text, badgeFont) + padX * 2;
+  const height = size * 1.55;
+  ctx.strokeStyle = STAMP;
+  ctx.lineWidth = Math.max(2, size * 0.1);
+  ctx.strokeRect(x, middle - height / 2, width, height);
+  write(ctx, text, x + padX, middle + size * 0.04, badgeFont, STAMP);
+}
+
 // 위에서 아래로 쌓이는 부분(머리 ~ 특기 사항)을 배율 k로 짠다.
 // 돌려주는 값은 { h, draw(y) } 또는 { h, flex }(간격)의 목록이다.
 function buildFlow(ctx, view, k) {
@@ -189,6 +203,9 @@ function buildFlow(ctx, view, k) {
       lines.forEach((line, i) => write(ctx, line, x + labelW, y + rowH * (i + 0.5), valueFont, INK));
       if (isPrice) {
         markPrice(ctx, view.verdict, x + labelW, y + rowH / 2, measure(ctx, lines[0], valueFont), s(38));
+      }
+      if (label === '사건번호' && view.appeal) {
+        drawBadge(ctx, '항소심', x + labelW + measure(ctx, lines[0], valueFont) + s(20), y + rowH / 2, s(28));
       }
     });
   }
@@ -259,20 +276,21 @@ function buildFlow(ctx, view, k) {
 
 const totalHeight = (items) => items.reduce((sum, item) => sum + item.h, 0);
 
-// 아래쪽에 붙박인 부분: 맺음 멘트와 선고일(왼편), 도장(오른편), 맨 아랫줄
+// 아래쪽에 붙박인 부분: 맺음 멘트와 선고일(왼편), 도장(오른편), 추신(있을 때만), 맨 아랫줄
 function drawFoot(ctx, view) {
   const { x, w } = CONTENT;
   const { size } = MOODS[view.verdict];
+  const top = footTop(view);
 
   ctx.fillStyle = INK_LINE;
-  ctx.fillRect(x, FOOT_TOP, w, 2);
+  ctx.fillRect(x, top, w, 2);
 
   const closingFont = font(700, 40);
   const closingH = 58;
   const closingLines = wrap(ctx, view.closing, w - size - 36, closingFont);
-  closingLines.forEach((line, i) => write(ctx, line, x, FOOT_TOP + 36 + closingH * (i + 0.5), closingFont, INK));
+  closingLines.forEach((line, i) => write(ctx, line, x, top + 36 + closingH * (i + 0.5), closingFont, INK));
 
-  const dateY = FOOT_TOP + FOOT_H - 30;
+  const dateY = top + FOOT_H - 30;
   const dateLabelFont = font(700, 31);
   const date = view.date;
   write(ctx, '선고일', x, dateY, dateLabelFont, WOOD);
@@ -285,7 +303,9 @@ function drawFoot(ctx, view) {
     INK,
   );
 
-  drawStamp(ctx, view.verdict, view.stamp, x + w - size / 2 - 8, FOOT_TOP + FOOT_H / 2 + 8);
+  drawStamp(ctx, view.verdict, view.stamp, x + w - size / 2 - 8, top + FOOT_H / 2 + 8);
+
+  if (view.postscript) write(ctx, view.postscript, x, top + FOOT_H + PS_H / 2 - 2, font(600, 32), INK);
 
   write(
     ctx,
@@ -321,7 +341,7 @@ export function drawCard(canvas, view) {
   ctx.strokeRect(CARD.x + 16, CARD.y + BAND + 14, CARD.w - 32, CARD.h - BAND - 30);
 
   // 글이 길어 한 장에 다 들어가지 않으면 글자와 간격을 함께 줄인다.
-  const room = FLOW_BOTTOM - FLOW_TOP;
+  const room = footTop(view) - 22 - FLOW_TOP;
   let scale = 1;
   let items = buildFlow(ctx, view, scale);
   while (totalHeight(items) > room && scale > MIN_SCALE) {

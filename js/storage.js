@@ -60,6 +60,7 @@ function cleanCase(raw) {
     strongest: raw.strongest,
     closing: raw.closing,
     note: isText(raw.note) ? raw.note : '',
+    appeal: raw.appeal === true, // 항소심 결과로 바뀐 기록(6-4). 예전 기록에는 값이 없다
     createdAt: raw.createdAt,
   };
 }
@@ -127,6 +128,7 @@ export function listCases() {
 /**
  * 새 판결을 저장하고, 사건번호와 선고 시각이 붙은 기록을 돌려준다.
  * draft: { item, price, answers, score, verdict, weakest, strongest, closing, note }
+ * 기록에는 id, caseNo, appeal(항소심 여부), createdAt이 더 붙는다.
  */
 export function addCase(draft, now = new Date()) {
   const store = read();
@@ -144,10 +146,38 @@ export function addCase(draft, now = new Date()) {
     strongest: draft.strongest,
     closing: draft.closing,
     note: draft.note ?? '',
+    appeal: false,
     createdAt: toLocalIso(now),
   };
 
   store.cases = [...store.cases, record].slice(-MAX_CASES); // 100건을 넘으면 오래된 것부터 지운다
+  write(store);
+  return record;
+}
+
+/**
+ * 항소심(PLAN.md 6-4): 그 사건의 기록을 새 결과로 바꾸고 맨 뒤(최신)로 옮긴다. 사건번호는 그대로다.
+ * 바뀐 기록을 돌려준다. 그 사건이 없으면(그사이 지워졌으면) null.
+ */
+export function replaceCase(id, draft, now = new Date()) {
+  const store = read();
+  const old = store.cases.find((record) => record.id === id);
+  if (!old) return null;
+
+  const record = {
+    ...old,
+    answers: [...draft.answers],
+    score: draft.score,
+    verdict: draft.verdict,
+    weakest: draft.weakest,
+    strongest: draft.strongest,
+    closing: draft.closing,
+    note: draft.note ?? '',
+    appeal: true,
+    createdAt: toLocalIso(now),
+  };
+
+  store.cases = [...store.cases.filter((other) => other.id !== id), record];
   write(store);
   return record;
 }

@@ -9,7 +9,8 @@ import {
   judge,
   reasonFor,
   pickClosing,
-  pickPlea,
+  lastWords,
+  postscriptFor,
   pickIncidentKind,
   pickTestimony,
   ruleObjection,
@@ -20,7 +21,7 @@ import {
   convertWage,
 } from './judge.js';
 import { makeCardImage, deliverImage } from './card.js';
-import { WAGE_MAX, addCase, listCases, clearCases, summarize, getWage, setWage } from './storage.js';
+import { WAGE_MAX, addCase, replaceCase, listCases, clearCases, summarize, getWage, setWage } from './storage.js';
 
 const REACTION_MS = 1100; // 방청석 반응이 떠 있는 시간
 // 6-5. 돌발 상황(증인 출석 · 방청석 소란 · 희귀 사건)
@@ -48,6 +49,9 @@ const ERR_PRICE = '얼버무리지 말고 숫자로 대십시오';
 const TOAST_MS = 2600; // 하단 버튼 위의 알림이 떠 있는 시간
 const MSG_DOWNLOADED = '판결문을 내려받았습니다';
 const MSG_IMAGE_FAILED = '이미지를 만들지 못했습니다. 다시 눌러 주십시오';
+// 6-4. 항소
+const APPEAL_ASK = '판결에 불복합니까? 항소는 사건당 한 번입니다.';
+const APPEAL_DONE = '항소심 판결입니다. 더는 다툴 수 없습니다.';
 // 시급(선택): 적는 대로 기억하고, 판결문에 "알바 N시간 분량"으로 환산한다
 const WAGE_DIGITS = String(WAGE_MAX).length;
 const WAGE_ASK = '시급도 밝히겠습니까? (선택)';
@@ -97,6 +101,8 @@ const el = {
   card: $('#card'),
   cardHead: $('#card-head'),
   cardNo: $('#card-no'),
+  cardAppeal: $('#card-appeal'),
+  cardPs: $('#card-ps'),
   cardTitle: $('#card-title'),
   cardPrice: $('#card-price'),
   cardFood: $('#card-food'),
@@ -116,6 +122,8 @@ const el = {
   shotImage: $('#shot-image'),
   shotClose: $('#btn-shot-close'),
   cardArchive: $('#btn-card-archive'),
+  appeal: $('#btn-appeal'),
+  appealNote: $('#appeal-note'),
 
   archiveOpen: $('#btn-archive'),
   archiveHome: $('#btn-archive-home'),
@@ -171,6 +179,7 @@ const state = {
   incidentTimer: null,
   pleaTimer: null,
   shown: null, // 지금 판결문 화면에 떠 있는 기록([이미지 저장]이 이것을 그린다)
+  appeal: null, // 항소심이면 다시 다투는 사건의 기록. 첫 재판이면 null
   saving: false, // 이미지를 만드는 중에는 다시 누를 수 없다
   toastTimer: null,
   shotUrl: null, // 화면에 띄운 이미지의 주소. 닫을 때 지운다
@@ -362,14 +371,28 @@ function startTrial(event) {
     (nameOk ? el.price : el.name).focus();
     return;
   }
-  state.item = readName();
-  state.price = readPrice();
+  state.appeal = null;
+  beginExam(readName(), readPrice());
+}
+
+// 6-4. 항소: 지금 떠 있는 판결문의 사건을 같은 물건으로 다시 심문한다. 사건당 한 번뿐이다.
+function startAppeal() {
+  const record = state.shown;
+  if (record === null || record.appeal) return;
+  state.appeal = record;
+  beginExam(record.item, record.price);
+}
+
+// 심문을 첫 질문부터 시작한다(첫 재판과 항소심이 함께 쓴다).
+function beginExam(item, price) {
+  state.item = item;
+  state.price = price;
   state.answers = QUESTIONS.map(() => null);
   state.step = 0;
   state.phase = 'asking';
   state.incident = planIncident();
-  el.examCase.textContent = `${state.item} 구매 청구 · ${formatWon(state.price)}원`;
-  court?.setCase(state.item);
+  el.examCase.textContent = `${item} 구매 청구 · ${formatWon(price)}원`;
+  court?.setCase(item);
   show('exam');
   renderQuestion();
 }
@@ -386,7 +409,7 @@ function resetEntry() {
 
 function renderQuestion() {
   const question = QUESTIONS[state.step];
-  el.progress.textContent = `심문 ${state.step + 1}/${QUESTIONS.length}`;
+  el.progress.textContent = `${state.appeal ? '항소심' : '심문'} ${state.step + 1}/${QUESTIONS.length}`;
   el.pips.forEach((pip, i) => {
     pip.classList.toggle('is-done', i < state.step);
     pip.classList.toggle('is-now', i === state.step);
@@ -471,6 +494,13 @@ function goBack() {
   }
   if (state.phase !== 'asking') return;
   if (state.step === 0) {
+    if (state.appeal) {
+      // 항소를 거둔다. 원래 판결문으로 돌아가고 항소 기회는 남는다.
+      const record = state.appeal;
+      state.appeal = null;
+      showRecord(record);
+      return;
+    }
     show('entry');
     return;
   }
@@ -687,21 +717,23 @@ function deliverVerdict() {
   const result = judge(state.answers);
 
   // 판결을 보관함에 저장한다. 사건번호와 선고 시각은 저장소가 붙여 돌려준다.
-  const record = addCase({
+  const draft = {
     item: state.item,
     price: state.price,
     answers: state.answers,
     ...result,
     closing: pickClosing(result.verdict),
     note: state.incident?.note ?? '', // 돌발 상황이 있었으면 특기 사항 한 줄
-  });
-  const plea = pickPlea();
+  };
+  // 항소심이면 그 사건의 기록을 새 결과로 바꾼다. 그사이 기록이 지워졌으면 새 사건으로 남긴다.
+  const record = (state.appeal && replaceCase(state.appeal.id, draft)) || addCase(draft);
+  state.appeal = null;
 
   renderCard(record);
   if (reducedMotion.matches) {
     revealCard(); // 움직임 줄이기 설정이면 연출을 생략한다
   } else {
-    playCeremony(record, plea);
+    playCeremony(record);
   }
 }
 
@@ -719,6 +751,7 @@ function cardView(record) {
   return {
     verdict: record.verdict,
     caseNo: record.caseNo,
+    appeal: record.appeal === true, // 항소심 딱지
     title: `${record.item} 구매 청구`,
     price: `${formatWon(record.price)}원`,
     conversions: [
@@ -731,6 +764,7 @@ function cardView(record) {
     closing: record.closing,
     date: new Date(record.createdAt),
     stamp: verdict.stamp,
+    postscript: postscriptFor(record.item), // 추신(없으면 빈 글)
   };
 }
 
@@ -742,6 +776,7 @@ function renderCard(record) {
 
   el.card.dataset.verdict = view.verdict;
   el.cardNo.textContent = view.caseNo;
+  el.cardAppeal.hidden = !view.appeal;
   el.cardTitle.textContent = view.title;
   el.cardPrice.textContent = view.price;
   el.cardFood.textContent = food;
@@ -756,6 +791,11 @@ function renderCard(record) {
   el.cardDate.dateTime = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
   el.cardStamp.firstElementChild.textContent = view.stamp;
   el.cardStamp.setAttribute('aria-label', `도장: ${view.stamp}`);
+  el.cardPs.hidden = !view.postscript;
+  el.cardPs.textContent = view.postscript;
+  // 항소는 사건당 한 번이다. 항소심 판결문에는 버튼 없이 안내만 남는다.
+  el.appeal.hidden = view.appeal;
+  el.appealNote.textContent = view.appeal ? APPEAL_DONE : APPEAL_ASK;
   notify(''); // 앞 판결문의 알림은 치운다
 }
 
@@ -809,18 +849,21 @@ function closeShot() {
 // 약 4초: 물건의 최후 변론(약 2.6초, 누르면 넘어감) → 선고(약 1.5초)
 // 판결문은 막이 걷힐 때 보여 준다. 그 전에는 심문 화면이 막 뒤에 있다.
 // 3D를 쓸 수 있으면 같은 차례를 3D 법정이 보여 준다(변론 plead → 판사봉 sentence → 판결 rule).
-function playCeremony(record, plea) {
-  el.pleaWho.textContent = `${record.item}의 최후 변론:`;
-  el.pleaQuote.textContent = `"${plea}"`;
+function playCeremony(record) {
+  // 보통은 물건의 최후 변론이고, 1,000원 이하면 재판부가 대신 한마디 한다(6-4).
+  const words = lastWords(record.item, record.price);
+  el.pleaWho.textContent = words.who;
+  el.pleaQuote.textContent = `"${words.quote}"`;
   el.ceremonyStamp.textContent = VERDICTS[record.verdict].stamp;
   el.ceremony.style.setProperty('--plea-ms', `${PLEA_MS}ms`); // 남은 시간 막대와 맞춘다
   el.ceremony.dataset.verdict = record.verdict; // 도장이 찍힐 때부터 판결별 분위기가 드러난다
   el.ceremony.className = 'ceremony is-plea';
+  el.ceremony.classList.toggle('is-remark', words.byCourt);
   el.ceremony.hidden = false;
   // 3D를 쓸 수 있으면 막 전체가 법정이 되고(9번), 못 쓰면 2D 그림으로 선고한다.
   if (court?.attach(el.ceremonyStage)) {
     el.ceremony.classList.add('is-staged');
-    court.plead();
+    court.plead(words.byCourt);
   } else {
     placeCourt(); // 캔버스를 제자리로 돌린다
   }
@@ -904,7 +947,7 @@ function archiveRow(record) {
     part('case-stamp', VERDICTS[record.verdict].stamp),
     part('case-item', record.item),
     part('case-price', `${formatWon(record.price)}원`),
-    part('case-meta', `${record.caseNo} · ${formatDate(date)}`),
+    part('case-meta', `${record.caseNo}${record.appeal ? ' 항소심' : ''} · ${formatDate(date)}`),
   );
   if (record.verdict === 'hold') button.append(part('case-retry', retrialText(date)));
   button.addEventListener('click', () => showRecord(record));
@@ -999,6 +1042,7 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') closeShot();
 });
 el.again.addEventListener('click', retry);
+el.appeal.addEventListener('click', startAppeal);
 el.save.addEventListener('click', saveImage);
 el.shotClose.addEventListener('click', closeShot);
 

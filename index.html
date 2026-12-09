@@ -126,7 +126,7 @@
       <article id="card" class="card">
         <h2 id="card-head" class="card-head" tabindex="-1">살까 말까 재판소 판결</h2>
         <dl class="card-facts">
-          <div><dt>사건번호</dt><dd id="card-no"></dd></div>
+          <div><dt>사건번호</dt><dd><span id="card-no"></span><span id="card-appeal" class="card-appeal" hidden>항소심</span></dd></div>
           <div><dt>사건명</dt><dd id="card-title"></dd></div>
           <div><dt>청구 금액</dt><dd><span id="card-price" class="price-mark"></span></dd></div>
           <div><dt>환산</dt><dd><span id="card-food" class="card-line"></span><span id="card-wage" class="card-line" hidden></span></dd></div>
@@ -146,10 +146,17 @@
           <p class="card-date"><span>선고일</span><time id="card-date"></time></p>
           <div id="card-stamp" class="stamp" role="img"><span></span></div>
         </footer>
+        <!-- 6-4. 물건 이름에 "치킨"이 있을 때만 보인다 -->
+        <p id="card-ps" class="card-ps" hidden></p>
         <p class="card-note">환산은 재판소 기준가</p>
       </article>
 
-      <button type="button" id="btn-card-archive" class="btn btn-ghost btn-card-archive">기록 보관함</button>
+      <!-- 6-4. 항소는 사건당 한 번. 항소심 판결문에는 [항소하기] 없이 안내만 보인다 -->
+      <div class="card-actions">
+        <button type="button" id="btn-appeal" class="btn btn-ghost btn-appeal">항소하기</button>
+        <button type="button" id="btn-card-archive" class="btn btn-ghost">기록 보관함</button>
+        <p id="appeal-note" class="appeal-note"></p>
+      </div>
 
       <!-- 저장 결과 알림: 하단 버튼 위에 잠깐 뜬다 -->
       <p id="save-status" class="toast" role="status" aria-live="polite"></p>
@@ -266,6 +273,7 @@
         <div class="parcel"><i></i><i></i></div>
         <p class="plea-text"><span id="plea-who" class="plea-who"></span> <span id="plea-quote"></span></p>
         <span class="plea-timer"></span>
+        <span class="plea-skip">화면을 누르면 바로 선고합니다</span>
       </div>
       <div class="sentence">
         <div class="gavel-stage">
