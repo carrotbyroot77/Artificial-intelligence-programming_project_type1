@@ -277,28 +277,41 @@ export function createCourt({ still = false } = {}) {
     judge.arm.rotation.x =
       -judge.torso.rotation.x - swing((t - cue.knock) / KNOCK) * 1.05 - swing((asked - TAP_AT) / TAP) * 0.4;
 
-    // 상자: 질문을 받으면 재판장을 돌아봤다가 움찔하며 다시 앞을 본다.
+    // 상자: 언제나 앞을 본다. 기분은 머리 위의 표시(느낌표 · 물음표)와 눈(눈웃음 · 식은땀)으로 보여 준다.
     const breath = Math.sin(t * 2.1);
     const droop = mood === 0 ? hold(reacted / 1.7, 0.12, 0.25) : 0; // 0점: 풀이 죽는다
+    const puzzled = mood === 1 ? hold(reacted / 1.5, 0.12, 0.25) : 0; // 1점: 갸웃한다
     const cheer = mood === 2 ? reacted / 0.9 : -1; // 2점: 신나서 뛴다
-    const startle = hold(hit / 0.9, 0.06, 0.5);
+    const joy = mood === 2 ? hold(reacted / 1.4, 0.1, 0.2) : 0;
+    const recoil = hold(tapped / 1.2, 0.08, 0.35); // 질문과 함께 판사봉이 톡 울리면 움찔 물러선다
+    const startle = hold(hit / 0.9, 0.06, 0.5); // 판사봉을 내려치면 깜짝 뛴다
     const hop =
       swell(tapped / 0.28) * 0.1 + swell(hit / 0.45) * 0.45 + (during(cheer) ? Math.abs(Math.sin(cheer * TAU)) * 0.3 : 0);
     const squash = breath * 0.015 + droop * 0.13 + swell((hit - 0.45) / 0.18) * 0.1;
     parcel.body.position.y = hop;
     parcel.body.scale.set(1 + squash * 0.6, 1 - squash, 1 + squash * 0.6);
     parcel.body.rotation.set(
-      0,
-      Math.sin(t * 0.45) * 0.24 * (1 - droop) + hold(asked / 1.5, 0.22, 0.25) * Math.PI + smooth(cheer) * TAU,
-      (mood === 1 ? shake(reacted / 1.4, 2) * 0.22 : 0) + Math.sin(t * 41) * 0.012 * droop, // 1점: 기우뚱
+      -recoil * 0.13,
+      Math.sin(t * 0.45) * 0.22 * (1 - droop),
+      (mood === 1 ? shake(reacted / 1.4, 2) * 0.22 : 0) + // 1점: 기우뚱
+        Math.sin(reacted * 14) * 0.1 * joy + // 2점: 좌우로 들썩
+        Math.sin(t * 41) * 0.012 * (droop + recoil), // 떤다
     );
-    const wide = 1 + startle * 0.4 + hold(tapped / 0.8, 0.1, 0.5) * 0.22;
+    const wide = 1 + startle * 0.4 + recoil * 0.25;
+    parcel.eyes.visible = joy < 0.35;
+    parcel.smiling.visible = !parcel.eyes.visible;
     parcel.eyes.scale.set(wide, wide * blink(lids.parcel, t) * (1 - droop * 0.45), 1);
     const lift = 0.14 + breath * 0.05 + startle * 2.1 + hold(cheer, 0.15, 0.3) * 2.3 - droop * 0.1;
     parcel.arms[0].rotation.z = -lift;
     parcel.arms[1].rotation.z = lift;
     parcel.sweat.visible = droop > 0.08;
     parcel.sweat.position.y = 0.74 - ((t * 0.8) % 1) * 0.3;
+    const alarmed = Math.max(recoil, startle);
+    parcel.marks.position.y = 0.98 + hop;
+    parcel.alarm.visible = alarmed > 0.02;
+    parcel.alarm.scale.setScalar(alarmed);
+    parcel.doubt.visible = puzzled > 0.02 && !parcel.alarm.visible;
+    parcel.doubt.scale.setScalar(puzzled);
 
     // 방청객: 평소에는 가끔 옆 사람과 수군거린다. 반응하거나 놀란 동안에는 수군거리지 않는다.
     if (t > gossip.at + 2.4) {

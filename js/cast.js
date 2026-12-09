@@ -47,6 +47,7 @@ const GREY = blend(INK, PAPER, 0.58);
 const HAIR = blend(INK, WOOD, 0.18);
 const BROWN = blend(WOOD, INK, 0.5);
 const KRAFT = blend(WOOD, PAPER, 0.55); // 택배 상자
+const TAPE = blend(WOOD, PAPER, 0.28); // 황색 박스테이프
 const FLOOR = blend(WOOD, INK, 0.6);
 const CARPET = blend(NAVY, INK, 0.2);
 const PANEL = blend(WOOD, INK, 0.24);
@@ -435,7 +436,8 @@ export function buildJudge() {
 
 /* ───────── 피고석의 택배 상자 ───────── */
 
-// 눈이 달린 상자. 얼굴은 +z쪽, 운송장은 등(-z쪽)에 붙어 있다.
+// 눈이 달린 택배 상자. 얼굴은 +z쪽(방청석 쪽)이고 언제나 앞을 본다.
+// 우리나라 택배 상자처럼 꾸민다: 윗면 가운데의 황색 박스테이프, 윗면의 운송장, 옆면의 "취급주의" 스티커.
 export function buildParcel() {
   const parcel = new Group();
   parcel.position.set(STAND.x, STAND.y, STAND.z);
@@ -444,28 +446,45 @@ export function buildParcel() {
   const body = new Group();
   const clay = new Clay()
     .add(box(0.98, 0.8, 0.84), KRAFT, [0, 0.4, 0])
-    .add(box(0.2, 0.806, 0.846), STAMP, [0, 0.4, 0]) // 가운데를 두른 빨간 테이프
-    .add(box(0.984, 0.05, 0.844), blend(KRAFT, WOOD, 0.3), [0, 0.775, 0]) // 뚜껑 이음매
+    // 황색 박스테이프: 윗면 가운데 이음매를 따라 붙이고 앞뒤로 조금 내려온다
+    .add(box(0.2, 0.012, 0.852), TAPE, [0, 0.806, 0])
+    .add(box(0.2, 0.17, 0.012), TAPE, [0, 0.721, 0.426])
+    .add(box(0.2, 0.17, 0.012), TAPE, [0, 0.721, -0.426])
+    .add(box(0.012, 0.006, 0.84), blend(KRAFT, INK, 0.3), [0, 0.813, 0]) // 테이프 아래로 비치는 뚜껑 이음매
     .add(ball(0.08, 12, 8), blend(STAMP, PAPER, 0.5), [-0.33, 0.33, 0.42], [0, 0, 0], [1, 0.7, 0.25]) // 볼
     .add(ball(0.08, 12, 8), blend(STAMP, PAPER, 0.5), [0.33, 0.33, 0.42], [0, 0, 0], [1, 0.7, 0.25])
     .add(box(0.1, 0.03, 0.012), INK, [0, 0.27, 0.426]) // 입
-    .add(box(0.52, 0.34, 0.012), PAPER, [0, 0.42, -0.424]) // 등에 붙은 운송장
-    .add(box(0.36, 0.03, 0.014), INK, [-0.04, 0.5, -0.428])
-    .add(box(0.26, 0.03, 0.014), INK, [-0.09, 0.43, -0.428])
-    .add(box(0.3, 0.03, 0.014), INK, [-0.07, 0.36, -0.428])
-    .add(tube(0.06, 0.06, 0.014, 14), STAMP, [0.17, 0.33, -0.428], [Math.PI / 2, 0, 0]);
+    // 윗면의 운송장: 바코드, 굵은 지역 번호, 주소 두 줄
+    .add(box(0.4, 0.012, 0.32), PAPER, [0.26, 0.816, 0.1])
+    .add(box(0.13, 0.014, 0.08), INK, [0.15, 0.818, 0.2])
+    .add(box(0.16, 0.014, 0.018), INK, [0.33, 0.818, 0.17])
+    .add(box(0.12, 0.014, 0.018), INK, [0.31, 0.818, 0.22]);
+  [0.014, 0.008, 0.02, 0.008, 0.014, 0.008, 0.02, 0.012, 0.008, 0.018].forEach((width, i) => {
+    clay.add(box(width, 0.014, 0.11), INK, [0.11 + i * 0.032, 0.818, 0.04]);
+  });
   // 양옆에 찍힌 "이쪽이 위" 표시: 화살표 둘과 밑줄
   for (const side of [-1, 1]) {
     const x = side * 0.492;
     for (const z of [-0.14, -0.28]) {
       clay
-        .add(box(0.012, 0.16, 0.028), INK, [x, 0.3, z])
-        .add(box(0.012, 0.09, 0.028), INK, [x, 0.36, z + 0.028], [-0.7, 0, 0])
-        .add(box(0.012, 0.09, 0.028), INK, [x, 0.36, z - 0.028], [0.7, 0, 0]);
+        .add(box(0.012, 0.16, 0.028), INK, [x, 0.25, z])
+        .add(box(0.012, 0.09, 0.028), INK, [x, 0.31, z + 0.028], [-0.7, 0, 0])
+        .add(box(0.012, 0.09, 0.028), INK, [x, 0.31, z - 0.028], [0.7, 0, 0]);
     }
-    clay.add(box(0.012, 0.022, 0.26), INK, [x, 0.19, -0.21]);
+    clay.add(box(0.012, 0.022, 0.26), INK, [x, 0.14, -0.21]);
   }
   body.add(clay.bake());
+
+  // 왼쪽 옆면(전경과 재판장 구도에서 보이는 쪽)의 "취급주의" 스티커
+  const sticker = new Mesh(
+    new PlaneGeometry(0.46, 0.17),
+    new MeshLambertMaterial({
+      map: lettered('취급주의', { width: 276, height: 102, ground: STAMP, ink: PAPER, size: 62, frame: PAPER }),
+    }),
+  );
+  sticker.position.set(-0.4925, 0.56, -0.15);
+  sticker.rotation.y = -Math.PI / 2;
+  body.add(sticker);
 
   // 눈: 깜빡이고, 놀라면 커진다
   const eyes = new Clay()
@@ -476,6 +495,16 @@ export function buildParcel() {
     .bake();
   eyes.position.y = 0.52;
   body.add(eyes);
+
+  // 눈웃음(^^): 기쁠 때 눈 대신 보인다
+  const smile = new Clay();
+  for (const x of [-0.23, 0.23]) {
+    smile.limb([x - 0.09, -0.04, 0.44], [x, 0.06, 0.44], 0.024, INK).limb([x, 0.06, 0.44], [x + 0.09, -0.04, 0.44], 0.024, INK);
+  }
+  const smiling = smile.bake();
+  smiling.position.y = 0.52;
+  smiling.visible = false;
+  body.add(smiling);
 
   // 짧은 팔: 어깨가 축
   const arms = [-1, 1].map((side) => {
@@ -495,8 +524,33 @@ export function buildParcel() {
   sweat.visible = false;
   body.add(sweat);
 
-  parcel.add(body);
-  return { group: parcel, body, eyes, arms, sweat };
+  // 머리 위에 뜨는 표시: 놀람(느낌표)과 갸웃(물음표). 먹색 테두리를 뒤에 대어 어디서나 잘 보이게 한다.
+  // 몸과 따로 두어 상자가 기울거나 눌려도 모양이 그대로다.
+  const hook = (radius, thick) => new TorusGeometry(radius, thick, 8, 18, Math.PI * 1.5);
+  const alarm = new Clay()
+    .add(tube(0.082, 0.052, 0.3, 12), INK, [0, 0.27, -0.03])
+    .add(ball(0.07, 12, 8), INK, [0, 0.02, -0.03])
+    .add(tube(0.06, 0.032, 0.26, 12), STAMP, [0, 0.27, 0])
+    .add(ball(0.05, 12, 8), STAMP, [0, 0.02, 0])
+    .bake();
+  const doubt = new Clay()
+    .add(hook(0.1, 0.055), INK, [0, 0.33, -0.03], [0, 0, -Math.PI / 2])
+    .add(tube(0.055, 0.055, 0.1, 10), INK, [0, 0.19, -0.03])
+    .add(ball(0.07, 12, 8), INK, [0, 0.02, -0.03])
+    .add(hook(0.1, 0.034), PAPER, [0, 0.33, 0], [0, 0, -Math.PI / 2])
+    .add(tube(0.034, 0.034, 0.1, 10), PAPER, [0, 0.19, 0])
+    .add(ball(0.05, 12, 8), PAPER, [0, 0.02, 0])
+    .bake();
+  const marks = new Group();
+  marks.position.set(-0.42, 0.98, 0.2);
+  marks.rotation.z = 0.2;
+  for (const mark of [alarm, doubt]) {
+    mark.visible = false;
+    marks.add(mark);
+  }
+
+  parcel.add(body, marks);
+  return { group: parcel, body, eyes, smiling, arms, sweat, marks, alarm, doubt };
 }
 
 /* ───────── 방청객 5명 ───────── */
