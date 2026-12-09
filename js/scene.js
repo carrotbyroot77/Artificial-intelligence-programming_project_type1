@@ -1,126 +1,105 @@
-// 3D 법정 장면(PLAN.md 9번).
-// 고정 카메라, 기본 도형만, 그림자·텍스처 없음, 메시 25개 이하, devicePixelRatio 최대 2.
+// 3D 법정 무대(PLAN.md 9번): 그리기, 구도, 움직임. 세트와 인물의 모양은 cast.js에 있다.
 // 캔버스 하나를 화면의 "자리"(slot)로 옮겨 가며 쓴다. 터치는 가로채지 않는다(CSS의 pointer-events: none).
 
 import {
   AmbientLight,
-  BoxGeometry,
-  CircleGeometry,
-  CylinderGeometry,
   DirectionalLight,
-  Group,
-  Mesh,
-  MeshLambertMaterial,
   PerspectiveCamera,
   Scene,
-  SphereGeometry,
-  TorusGeometry,
   Vector3,
   WebGLRenderer,
 } from '../vendor/three.module.min.js';
-
-// 2번의 다섯 색. 장면의 색은 이 색과 그 섞은 색만 쓴다.
-const PAPER = 0xf6f1e7;
-const INK = 0x1f1b16;
-const STAMP = 0xc8372d;
-const WOOD = 0x6b4a2e;
-const NAVY = 0x22304a;
-// CSS에서 색을 겹칠 때처럼 화면에 보이는 값(sRGB)끼리 섞는다.
-const blend = (from, to, amount) => {
-  const mix = (shift) => Math.round(((from >> shift) & 255) * (1 - amount) + ((to >> shift) & 255) * amount);
-  return (mix(16) << 16) | (mix(8) << 8) | mix(0);
-};
+import { DESK_TOP, NAVY, STAND, buildCrowd, buildJudge, buildParcel, buildRoom } from './cast.js';
 
 const MAX_PIXEL_RATIO = 2;
 const MIN_HEIGHT = 72; // 자리가 이보다 낮으면 장면을 숨긴다
-const SPIN = 0.55; // 상자가 도는 빠르기(초당 라디안)
-const BOX_Y = 1.6; // 피고석 위 상자의 높이
+const NEAR = 0.5;
+const FAR = 90;
+const FRAME_MARGIN = 1.05;
 
-// 카메라: 방청석 뒤 위쪽에서 판사석을 내려다본다. 위치와 방향은 바뀌지 않는다.
-const CAMERA_AT = [0, 4.6, 16];
-const CAMERA_LOOK = [0, 2.2, -1];
-const NEAR = 1;
-const FAR = 60;
-// 어떤 비율의 창에서도 화면에 들어와야 하는 점들. 보이는 범위만 여기에 맞춘다.
-const FRAME = [
-  [0, 4.05, -4.5], // 문장 위
-  [-3.2, 1.9, -3.2], // 판사석 양 끝
-  [3.2, 1.9, -3.2],
-  [-2.95, 0.7, 1.9], // 방청객 양 끝의 어깨
-  [2.95, 0.7, 1.9],
-];
-const FRAME_MARGIN = 1.06;
+const ROW_ASPECT = 2.5; // 창이 이보다 납작하면 전경을 정면에서 잡는다
 
-function buildCourt() {
-  const scene = new Scene();
-  const material = (color) => new MeshLambertMaterial({ color });
-  const put = (parent, geometry, look, x, y, z) => {
-    const mesh = new Mesh(geometry, look);
-    mesh.position.set(x, y, z);
-    parent.add(mesh);
-    return mesh;
-  };
+// 구도. at: 카메라 자리 / look: 바라보는 곳 / sway: 평소에 흔들리는 폭
+// frame: 창의 가로세로 비율이 어떻든 화면에 들어와야 하는 점들. 보이는 범위를 여기에 맞춘다.
+const SHOTS = {
+  // 전경: 방청석 왼쪽 뒤 위에서 비스듬히 본 법정 전체
+  wide: {
+    at: [-5.6, 5.3, 10.6],
+    look: [0.5, 1.8, -1.4],
+    sway: 0.1,
+    frame: [
+      [0, 3.95, -4.05], // 재판장 머리 위
+      [-4.5, 4.45, -4.8], // 태극기 깃대 끝
+      [5.6, 3.0, -5.7], // 현판 오른쪽 끝
+      [-3.7, 1.9, 3.1], // 방청객 양 끝의 어깨
+      [3.6, 1.7, 3.1],
+    ],
+  },
+  // 전경(납작한 창): 방청석 뒤에서 정면으로. 방청객 머리 사이로 상자가 보인다
+  row: {
+    at: [0.35, 3.4, 9.5],
+    look: [0.35, 2.5, -2],
+    sway: 0.06,
+    frame: [
+      [-4.5, 4.45, -4.8], // 태극기 깃대 끝
+      [5.6, 2.5, -5.7], // 현판 오른쪽 끝
+      [0.7, 1.2, -0.3], // 상자 아래
+    ],
+  },
+  // 재판장: 피고석 앞 낮은 곳에서 올려다본다. 앞에는 상자, 뒤에는 재판장
+  judge: {
+    at: [-0.5, 1.3, 2.4],
+    look: [0.3, 2.5, -3],
+    sway: 0.03,
+    frame: [
+      [0, 3.95, -4.05], // 재판장 머리 위
+      [-1.5, 2.0, -3.2], // 법대 왼쪽
+      [1.5, 1.05, 0.1], // 상자의 오른쪽 아래
+      [0.1, 2.05, -0.3], // 상자의 왼쪽 위
+    ],
+  },
+  // 피고석: 방청객 어깨 너머로 본 상자
+  stand: {
+    at: [0.66, 3.4, 7.2],
+    look: [0.7, 1.8, -1.2],
+    sway: 0.04,
+    frame: [
+      [0.05, 2.25, -0.3], // 상자의 왼쪽 위(이름표 자리까지)
+      [1.35, 1.1, -0.3], // 상자의 오른쪽 아래
+      [-0.45, 2.6, 3.1], // 틈 양쪽 방청객의 머리
+      [1.85, 2.6, 3.1],
+    ],
+  },
+};
 
-  const wood = material(WOOD);
-  const darkWood = material(blend(WOOD, INK, 0.45));
-  const paper = material(PAPER);
-  const stamp = material(STAMP);
+const TAU = Math.PI * 2;
+const KNOCK = 0.42; // 판사봉을 한 번 내려치는 데 걸리는 시간(초)
+const TAP = 0.5; // 질문하며 톡 치는 데 걸리는 시간
+const TAP_AT = 0.45; // 질문이 뜨고 이만큼 뒤에 톡 친다
+const SLAM = 0.62; // 휘두르는 동작의 이 지점에서 판사봉이 받침에 닿는다
+const ASK_HOLD = 2.4; // 질문이 뜬 뒤 재판장 구도에 머무는 시간
 
-  scene.add(new AmbientLight(0xffffff, 1.7));
-  const sun = new DirectionalLight(0xffffff, 2.3);
-  sun.position.set(-5, 10, 9);
-  scene.add(sun);
+/* ───────── 몸짓의 모양: 진행(0 → 1)을 받아 크기를 돌려준다. 범위 밖이면 0 ───────── */
 
-  // 바닥
-  put(scene, new BoxGeometry(26, 0.2, 13), material(blend(WOOD, INK, 0.62)), 0, -0.1, 0.5);
-
-  // 뒤쪽: 벽의 문장, 높은 판사석, 판사, 판사봉
-  put(scene, new CircleGeometry(1.05, 40), paper, 0, 2.95, -4.5);
-  put(scene, new TorusGeometry(1.05, 0.08, 8, 48), stamp, 0, 2.95, -4.5);
-  put(scene, new BoxGeometry(5.8, 1.7, 1), wood, 0, 0.85, -3.2);
-  put(scene, new BoxGeometry(6.2, 0.14, 1.3), darkWood, 0, 1.77, -3.2);
-
-  const judge = new Group();
-  judge.position.set(0, 1.84, -3.75);
-  put(judge, new CylinderGeometry(0.36, 0.6, 1.15, 24), material(INK), 0, 0.575, 0);
-  put(judge, new SphereGeometry(0.4, 24, 16), material(blend(PAPER, WOOD, 0.22)), 0, 1.42, 0);
-  scene.add(judge);
-
-  // 판사봉: 손잡이 끝(판사 쪽)을 축으로 들어 올렸다 내려친다(8단계). 지금은 받침 위에 놓여 있다.
-  put(scene, new CylinderGeometry(0.27, 0.27, 0.1, 24), darkWood, 1.3, 1.89, -3);
-  const gavel = new Group();
-  gavel.position.set(0.5, 2.15, -3);
-  const handle = put(gavel, new CylinderGeometry(0.045, 0.045, 0.8, 10), material(blend(WOOD, PAPER, 0.35)), 0.4, 0, 0);
-  handle.rotation.z = Math.PI / 2;
-  put(gavel, new CylinderGeometry(0.16, 0.16, 0.42, 20), darkWood, 0.8, 0, 0);
-  scene.add(gavel);
-
-  // 가운데: 피고석과 그 위의 물건 상자
-  put(scene, new BoxGeometry(1.3, 1, 1), wood, 0, 0.5, -0.5);
-  put(scene, new BoxGeometry(1.56, 0.12, 1.2), darkWood, 0, 1.06, -0.5);
-
-  const parcel = new Group();
-  parcel.position.set(0, BOX_Y, -0.5);
-  put(parcel, new BoxGeometry(0.78, 0.78, 0.78), material(blend(PAPER, WOOD, 0.28)), 0, 0, 0);
-  put(parcel, new BoxGeometry(0.8, 0.8, 0.17), stamp, 0, 0, 0); // 상자를 두른 빨간 테이프
-  scene.add(parcel);
-
-  // 앞쪽: 방청객 5명의 뒷모습. 2D 방청석처럼 남색과 나무색이 번갈아 앉는다.
-  const bodyShape = new CylinderGeometry(0.36, 0.5, 1, 18);
-  const headShape = new SphereGeometry(0.36, 20, 14);
-  const seatLooks = [material(blend(NAVY, PAPER, 0.2)), material(blend(WOOD, PAPER, 0.24))];
-  const crowd = [-2.2, -1.1, 0, 1.1, 2.2].map((x, i) => {
-    const person = new Group();
-    person.position.set(x, 0, i % 2 ? 1.95 : 1.6);
-    person.scale.setScalar(i % 2 ? 0.94 : 1);
-    put(person, bodyShape, seatLooks[i % 2], 0, 0.5, 0);
-    put(person, headShape, seatLooks[i % 2], 0, 1.3, 0);
-    scene.add(person);
-    return person;
-  });
-
-  return { scene, parcel, gavel, crowd };
-}
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+const smooth = (p) => {
+  const k = clamp(p, 0, 1);
+  return k * k * (3 - 2 * k);
+};
+const during = (p) => p > 0 && p < 1;
+// 한 번 솟았다 돌아온다
+const swell = (p) => (during(p) ? Math.sin(Math.PI * p) : 0);
+// 빨리 올라가 머물다 내려온다
+const hold = (p, rise = 0.2, fall = 0.3) => (during(p) ? smooth(p / rise) * smooth((1 - p) / fall) : 0);
+// 좌우로 흔들리다 잦아든다
+const shake = (p, turns) => (during(p) ? Math.sin(p * turns * TAU) * (1 - p) : 0);
+// 판사봉: 들어 올렸다가(1) 내려치고(0) 살짝 튄다
+const swing = (p) => {
+  if (!during(p)) return 0;
+  if (p < 0.45) return smooth(p / 0.45);
+  if (p < SLAM) return 1 - ((p - 0.45) / (SLAM - 0.45)) ** 2;
+  return Math.sin(((p - SLAM) / (1 - SLAM)) * Math.PI) * 0.12;
+};
 
 /**
  * 3D 법정을 만든다. WebGL을 못 쓰는 기기(없음 · 초기화 실패 · 그래픽 가속 꺼짐)에서는 null을 돌려준다.
@@ -146,51 +125,280 @@ export function createCourt({ still = false } = {}) {
   }
   renderer.setClearColor(NAVY);
 
-  const { scene, parcel } = buildCourt();
-  const camera = new PerspectiveCamera(20, 1, NEAR, FAR);
-  camera.position.set(...CAMERA_AT);
-  camera.lookAt(...CAMERA_LOOK);
-  camera.updateMatrixWorld();
-  // 카메라에서 본 FRAME의 범위(거리 1에서의 위 · 아래 · 좌우 반폭)
-  const view = { top: -Infinity, bottom: Infinity, half: 0 };
-  for (const point of FRAME) {
-    const seen = new Vector3(...point).applyMatrix4(camera.matrixWorldInverse);
-    view.top = Math.max(view.top, seen.y / -seen.z);
-    view.bottom = Math.min(view.bottom, seen.y / -seen.z);
-    view.half = Math.max(view.half, Math.abs(seen.x) / -seen.z);
-  }
+  /* ───────── 무대 ───────── */
 
-  let host = null; // 지금 캔버스가 놓인 자리
-  let calm = false; // 자리가 멈춘 장면만 바랄 때(data-still)
-  let visible = false;
-  let lost = false; // 그래픽 컨텍스트를 잃은 동안에는 그리지 않는다
-  let frameId = 0;
+  const scene = new Scene();
+  scene.add(new AmbientLight(0xffffff, 1.7));
+  const sun = new DirectionalLight(0xffffff, 2.3);
+  sun.position.set(-6, 10, 8);
+  scene.add(sun);
 
-  // 창의 비율에 맞춰 보이는 범위를 정한다. 카메라는 그대로 두고, FRAME이 창 한가운데에
-  // 꼭 맞게 들어오도록 화면에 담는 범위만 넓히거나 좁힌다.
+  const room = buildRoom();
+  const judge = buildJudge();
+  const parcel = buildParcel();
+  const crowd = buildCrowd();
+  scene.add(room.group, judge.group, parcel.group, ...crowd.map((person) => person.group));
+
+  // 3D 위에 얹는 HTML: 상자의 이름표, 판사봉 소리, 눌러 보라는 안내
+  const tag = document.createElement('p');
+  tag.className = 'scene-tag';
+  tag.hidden = true;
+  const bang = document.createElement('p');
+  bang.className = 'scene-bang';
+  bang.append(Object.assign(document.createElement('b'), { textContent: '탕!' }));
+  const hint = document.createElement('p');
+  hint.className = 'scene-hint';
+  hint.textContent = '법정을 눌러 보십시오';
+
+  /* ───────── 구도 ───────── */
+
+  const camera = new PerspectiveCamera(); // 보이는 범위(투영)는 fit과 frame에서 직접 정한다
+  const probe = new PerspectiveCamera();
+  const spot = new Vector3();
+  const eye = new Vector3();
+  const aim = new Vector3();
+  const lens = { left: -1, right: 1, top: 1, bottom: -1 }; // 거리 1에서 화면에 담는 범위
+  const fitted = {}; // 구도마다 지금 창의 비율에 맞춘 범위
+  // 구도를 바꾸는 중: 떠나온 자리(eye · aim · lens · sway)에서 to로 간다
+  const cut = { to: 'rest', at: -Infinity, length: 1, eye: new Vector3(), aim: new Vector3(), lens: { ...lens }, sway: 0 };
+  let sway = 0;
+  let rest = 'wide'; // 평소 구도(전경). 구도 이름 'rest'는 이것을 가리킨다
+  let backAt = Infinity; // 이 시각이 지나면 전경으로 돌아간다
+
+  // 창의 비율에 맞춰 구도마다 보이는 범위를 정한다. frame이 창 한가운데에 꼭 맞게 들어온다.
   function fit(width, height) {
     const aspect = width / height;
-    let tall = (view.top - view.bottom) * FRAME_MARGIN;
-    let wide = view.half * 2 * FRAME_MARGIN;
-    if (wide / tall < aspect) wide = tall * aspect;
-    else tall = wide / aspect;
-    const middle = (view.top + view.bottom) / 2;
+    rest = aspect > ROW_ASPECT ? 'row' : 'wide';
+    for (const [name, shot] of Object.entries(SHOTS)) {
+      probe.position.set(...shot.at);
+      probe.lookAt(...shot.look);
+      probe.updateMatrixWorld();
+      let left = Infinity;
+      let right = -Infinity;
+      let top = -Infinity;
+      let bottom = Infinity;
+      for (const point of shot.frame) {
+        const seen = spot.set(...point).applyMatrix4(probe.matrixWorldInverse);
+        left = Math.min(left, seen.x / -seen.z);
+        right = Math.max(right, seen.x / -seen.z);
+        top = Math.max(top, seen.y / -seen.z);
+        bottom = Math.min(bottom, seen.y / -seen.z);
+      }
+      let wide = (right - left) * FRAME_MARGIN;
+      let tall = (top - bottom) * FRAME_MARGIN;
+      if (wide / tall < aspect) wide = tall * aspect;
+      else tall = wide / aspect;
+      const across = (left + right) / 2;
+      const middle = (top + bottom) / 2;
+      fitted[name] = { left: across - wide / 2, right: across + wide / 2, top: middle + tall / 2, bottom: middle - tall / 2 };
+    }
+  }
+
+  function go(name, length, now) {
+    if (cut.to === name) return;
+    cut.eye.copy(eye);
+    cut.aim.copy(aim);
+    Object.assign(cut.lens, lens);
+    cut.sway = sway;
+    cut.to = name;
+    cut.at = now;
+    cut.length = length;
+  }
+
+  // 카메라를 지금 구도에 놓는다. 멈춘 장면(frozen)은 언제나 전경이다.
+  function frame(t, frozen, jolt) {
+    const name = frozen || cut.to === 'rest' ? rest : cut.to;
+    const shot = SHOTS[name];
+    const k = frozen ? 1 : smooth((t - cut.at) / cut.length);
+    eye.lerpVectors(cut.eye, spot.set(...shot.at), k);
+    aim.lerpVectors(cut.aim, spot.set(...shot.look), k);
+    for (const side of Object.keys(lens)) lens[side] = cut.lens[side] + (fitted[name][side] - cut.lens[side]) * k;
+    sway = cut.sway + (shot.sway - cut.sway) * k;
+
+    const drift = frozen ? 0 : sway;
+    camera.position.set(
+      eye.x + Math.sin(t * 0.29) * drift,
+      eye.y + Math.sin(t * 0.41 + 1) * drift * 0.5 + jolt,
+      eye.z,
+    );
+    camera.lookAt(aim.x, aim.y + jolt, aim.z);
     camera.projectionMatrix.makePerspective(
-      (-wide / 2) * NEAR,
-      (wide / 2) * NEAR,
-      (middle + tall / 2) * NEAR,
-      (middle - tall / 2) * NEAR,
+      lens.left * NEAR,
+      lens.right * NEAR,
+      lens.top * NEAR,
+      lens.bottom * NEAR,
       NEAR,
       FAR,
     );
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
   }
 
+  /* ───────── 움직임 ───────── */
+
+  // 몸짓이 시작된 시각(초). 아직 없었으면 아주 먼 과거다.
+  const cue = { ask: -99, react: -99, mood: 1, knock: -99, banged: true };
+  // 평소 움직임의 박자를 정하는 값. 재판이 쓰는 Math.random은 건드리지 않는다.
+  let rolls = 0;
+  const roll = () => {
+    rolls += 1;
+    const value = Math.sin(rolls * 127.1) * 43758.5453;
+    return value - Math.floor(value);
+  };
+  const lids = { judge: { at: 1.4 }, parcel: { at: 2.3 } }; // 다음에 눈을 깜빡일 시각
+  const gossip = { at: 3, pair: 1 }; // 다음에 수군거릴 시각과 짝(pair번째와 그 오른쪽 사람)
+  let filming = 0; // 휴대폰을 얼마나 들어 올렸나(0 ~ 1)
+  let clockAt = -Infinity;
+  let knocked = false; // 한 번이라도 눌러 봤으면 안내를 다시 보이지 않는다
+
+  const blink = (lid, t) => {
+    if (t > lid.at + 0.13) lid.at = t + 1.8 + roll() * 3.4;
+    return t >= lid.at ? 0.1 : 1;
+  };
+
+  // 지금 시각의 자세를 잡는다. 돌려주는 값은 판사봉에 맞아 화면이 흔들리는 정도다.
+  function pose(t, dt) {
+    const asked = t - cue.ask;
+    const reacted = t - cue.react;
+    const hit = t - cue.knock - KNOCK * SLAM; // 내려친 판사봉이 받침에 닿은 뒤로 흐른 시간
+    const tapped = asked - TAP_AT - TAP * SLAM; // 톡 친 판사봉이 닿은 뒤로 흐른 시간
+    const { mood } = cue;
+
+    // 재판장: 질문하며 몸을 숙이고 상자를 본다. 답을 들으면 방청석보다 한 박자 늦게 반응한다.
+    const lean = hold(asked / 2.3, 0.14, 0.3);
+    const ruling = reacted - 0.25;
+    const attend = Math.max(lean, hold(ruling / 1.5, 0.15, 0.3));
+    judge.torso.rotation.x = 0.02 + Math.sin(t * 1.3) * 0.008 + lean * 0.13;
+    judge.head.rotation.set(
+      0.04 + lean * 0.15 + (mood === 2 ? shake(ruling / 1.1, 2) * 0.3 : 0), // 2점: 끄덕
+      Math.sin(t * 0.37) * 0.14 * (1 - attend) + attend * 0.18 + (mood === 0 ? shake(ruling / 1.2, 2.5) * 0.4 : 0), // 0점: 절레절레
+      mood === 1 ? hold(ruling / 1.5, 0.2, 0.3) * 0.24 : 0, // 1점: 갸웃
+    );
+    judge.eyes.scale.y = blink(lids.judge, t);
+    judge.arm.rotation.x =
+      -judge.torso.rotation.x - swing((t - cue.knock) / KNOCK) * 1.05 - swing((asked - TAP_AT) / TAP) * 0.4;
+
+    // 상자: 질문을 받으면 재판장을 돌아봤다가 움찔하며 다시 앞을 본다.
+    const breath = Math.sin(t * 2.1);
+    const droop = mood === 0 ? hold(reacted / 1.7, 0.12, 0.25) : 0; // 0점: 풀이 죽는다
+    const cheer = mood === 2 ? reacted / 0.9 : -1; // 2점: 신나서 뛴다
+    const startle = hold(hit / 0.9, 0.06, 0.5);
+    const hop =
+      swell(tapped / 0.28) * 0.1 + swell(hit / 0.45) * 0.45 + (during(cheer) ? Math.abs(Math.sin(cheer * TAU)) * 0.3 : 0);
+    const squash = breath * 0.015 + droop * 0.13 + swell((hit - 0.45) / 0.18) * 0.1;
+    parcel.body.position.y = hop;
+    parcel.body.scale.set(1 + squash * 0.6, 1 - squash, 1 + squash * 0.6);
+    parcel.body.rotation.set(
+      0,
+      Math.sin(t * 0.45) * 0.24 * (1 - droop) + hold(asked / 1.5, 0.22, 0.25) * Math.PI + smooth(cheer) * TAU,
+      (mood === 1 ? shake(reacted / 1.4, 2) * 0.22 : 0) + Math.sin(t * 41) * 0.012 * droop, // 1점: 기우뚱
+    );
+    const wide = 1 + startle * 0.4 + hold(tapped / 0.8, 0.1, 0.5) * 0.22;
+    parcel.eyes.scale.set(wide, wide * blink(lids.parcel, t) * (1 - droop * 0.45), 1);
+    const lift = 0.14 + breath * 0.05 + startle * 2.1 + hold(cheer, 0.15, 0.3) * 2.3 - droop * 0.1;
+    parcel.arms[0].rotation.z = -lift;
+    parcel.arms[1].rotation.z = lift;
+    parcel.sweat.visible = droop > 0.08;
+    parcel.sweat.position.y = 0.74 - ((t * 0.8) % 1) * 0.3;
+
+    // 방청객: 평소에는 가끔 옆 사람과 수군거린다. 반응하거나 놀란 동안에는 수군거리지 않는다.
+    if (t > gossip.at + 2.4) {
+      gossip.at = t + 2.5 + roll() * 5;
+      gossip.pair = Math.floor(roll() * (crowd.length - 1));
+    }
+    const busy = during(reacted / 1.8) || during((hit + 0.3) / 1.6);
+    const murmur = busy ? 0 : hold((t - gossip.at) / 2.4, 0.2, 0.25);
+    const flinch = hold((hit - 0.03) / 0.8, 0.08, 0.6);
+    crowd.forEach((person, i) => {
+      const beat = i * 1.9;
+      let rise = swell(tapped / 0.25) * 0.03 - flinch * 0.07;
+      let tilt = 0;
+      let nod = -flinch * 0.32; // 놀라면 움츠린다
+      let turn = Math.sin(t * 0.31 + beat) * 0.1;
+      let cock = Math.sin(t * 0.53 + beat) * 0.035;
+
+      if (i === gossip.pair) {
+        turn -= murmur * 0.7;
+        tilt -= murmur * 0.1;
+        nod += murmur * Math.sin(t * 11) * 0.05; // 말하는 쪽은 고개를 까딱인다
+      } else if (i === gossip.pair + 1) {
+        turn += murmur * 0.6;
+        tilt += murmur * 0.08;
+      }
+
+      if (mood === 2) {
+        const p = (reacted - 0.05 - (i % 2) * 0.14) / 0.9; // 2점: 번갈아 폴짝
+        if (during(p)) rise += Math.abs(Math.sin(p * TAU)) * 0.26;
+      } else if (mood === 1) {
+        cock += hold((reacted - 0.05 - i * 0.06) / 1.4, 0.2, 0.3) * (i % 2 ? 0.34 : -0.34); // 1점: 갸웃
+      } else {
+        const p = (reacted - 0.05 - i * 0.04) / 1.2; // 0점: 들썩이며 고개를 젓는다
+        tilt += shake(p, 3) * 0.1;
+        turn += shake(p, 3.5) * 0.32;
+      }
+
+      person.group.position.y = person.baseY + rise;
+      person.group.rotation.z = tilt;
+      person.head.rotation.set(nod, turn, cock);
+    });
+
+    // 휴대폰: 볼거리가 생기면 들어 올려 찍는다.
+    const worthFilming = during(hit / 2.6) || (mood !== 1 && during((reacted - 0.1) / 1.7));
+    filming += ((worthFilming ? 1 : 0) - filming) * Math.min(1, dt * 9);
+    for (const person of crowd) if (person.phone) person.phone.rotation.x = -1.2 * (1 - filming);
+
+    // 태극기는 살랑이고, 벽시계는 지금 시각을 가리킨다.
+    room.flag.rotation.y = -0.12 + Math.sin(t * 0.9) * 0.07 + shake(hit / 1.1, 3) * 0.1;
+    if (Math.abs(t - clockAt) > 5) {
+      clockAt = t;
+      const now = new Date();
+      const minutes = now.getMinutes() + now.getSeconds() / 60;
+      room.minuteHand.rotation.z = (-minutes / 60) * TAU;
+      room.hourHand.rotation.z = (-((now.getHours() % 12) + minutes / 60) / 12) * TAU;
+    }
+
+    return shake(hit / 0.3, 3) * 0.05;
+  }
+
+  /* ───────── 그리기 ───────── */
+
+  let host = null; // 지금 캔버스가 놓인 자리
+  let visible = false;
+  let lost = false; // 그래픽 컨텍스트를 잃은 동안에는 그리지 않는다
+  let frameId = 0;
+  let last = 0;
+  let size = { width: 0, height: 0 };
+  let tagWidth = 0;
+
+  // 3D 속 한 점에 HTML 조각을 얹는다. 조각은 그 점에서 오른쪽으로 놓이고(폭 room), 창 밖으로 나가지 않는다.
+  function pin(node, x, y, z, room) {
+    spot.set(x, y, z).project(camera);
+    const across = clamp(((spot.x + 1) / 2) * size.width, 8, size.width - room - 8);
+    const down = clamp(((1 - spot.y) / 2) * size.height, 30, size.height - 4);
+    node.style.transform = `translate(${across.toFixed(1)}px, ${down.toFixed(1)}px)`;
+  }
+
   function draw(seconds) {
-    const frozen = still || calm;
-    parcel.rotation.y = frozen ? 0.6 : seconds * SPIN;
-    parcel.position.y = BOX_Y + (frozen ? 0 : Math.sin(seconds * 1.7) * 0.04);
+    // 멈춘 장면은 아무 몸짓도 없는 0초의 자세다
+    const t = still ? 0 : seconds;
+    const dt = still ? 1 : clamp(seconds - last, 0, 0.05);
+    last = seconds;
+
+    if (!still && t > backAt) {
+      backAt = Infinity;
+      go('rest', 1.1, t);
+    }
+    const jolt = pose(t, dt);
+    frame(t, still, jolt);
     renderer.render(scene, camera);
+
+    pin(tag, STAND.x, STAND.y + 0.92 + parcel.body.position.y, STAND.z, tagWidth);
+    if (!cue.banged && t >= cue.knock + KNOCK * SLAM) {
+      cue.banged = true;
+      pin(bang, 0.95, DESK_TOP + 1.75, -2.9, 34); // 판사봉 위, 재판장 머리 옆
+      bang.classList.remove('is-on');
+      void bang.offsetWidth; // 연달아 쳐도 처음부터 다시 튄다
+      bang.classList.add('is-on');
+    }
   }
 
   function loop(now) {
@@ -206,8 +414,9 @@ export function createCourt({ still = false } = {}) {
   // 보이는 동안만 그린다. 멈춘 장면이면 한 번만 그린다.
   function refresh() {
     stop();
+    hint.hidden = still;
     if (!visible || lost) return;
-    if (still || calm) draw(0);
+    if (still) draw(0);
     else frameId = requestAnimationFrame(loop);
   }
 
@@ -218,6 +427,8 @@ export function createCourt({ still = false } = {}) {
     visible = width > 0 && height >= MIN_HEIGHT;
     host.classList.toggle('is-live', visible && !lost);
     if (visible) {
+      size = { width, height };
+      tagWidth = tag.offsetWidth;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
       renderer.setSize(width, height, false);
       fit(width, height);
@@ -232,6 +443,9 @@ export function createCourt({ still = false } = {}) {
     observer.unobserve(host);
     host.classList.remove('is-live');
     canvas.remove();
+    tag.remove();
+    bang.remove();
+    hint.remove();
     host = null;
     visible = false;
     stop();
@@ -241,8 +455,12 @@ export function createCourt({ still = false } = {}) {
     if (host === slot) return;
     detach();
     host = slot;
-    calm = 'still' in host.dataset;
-    host.append(canvas);
+    host.append(canvas, tag, bang);
+    if (!knocked) host.append(hint);
+    // 새 자리에서는 전경에서 시작한다
+    cut.to = 'rest';
+    cut.at = -Infinity;
+    backAt = Infinity;
     observer.observe(host);
     resize();
   }
@@ -257,6 +475,9 @@ export function createCourt({ still = false } = {}) {
     resize();
   });
 
+  const clock = () => performance.now() / 1000;
+  const playing = () => visible && !lost && !still;
+
   return {
     attach,
     detach,
@@ -264,13 +485,52 @@ export function createCourt({ still = false } = {}) {
       still = value;
       refresh();
     },
-    // 확인용: 메시 수와 한 장면을 그리는 데 든 그리기 호출 수
+    // 피고석에 오른 물건의 이름. 상자 위 이름표에 적힌다.
+    setCase(name) {
+      tag.textContent = name;
+      tag.hidden = name === '';
+      tagWidth = tag.offsetWidth;
+    },
+    // 질문이 떴다: 재판장 구도로 다가갔다가 잠시 뒤 전경으로 돌아온다.
+    ask() {
+      if (!playing()) return;
+      const now = clock();
+      cue.ask = now;
+      go('judge', 0.8, now);
+      backAt = now + ASK_HOLD;
+    },
+    // 답을 골랐다(0 · 1 · 2점): 피고석 구도로 다가가고 모두가 반응한다.
+    react(score) {
+      if (!playing()) return;
+      const now = clock();
+      cue.react = now;
+      cue.mood = score;
+      go('stand', 0.55, now);
+      backAt = Infinity;
+    },
+    // 법정을 눌렀다: 재판장이 판사봉을 내려친다. 내려쳤으면 true
+    knock() {
+      const now = clock();
+      if (!playing() || now - cue.knock < KNOCK) return false;
+      cue.knock = now;
+      cue.banged = false;
+      knocked = true;
+      hint.remove();
+      return true;
+    },
+    // 확인용: 구도를 바로 바꿔 그대로 둔다
+    cut(name) {
+      cut.to = '';
+      go(name, 0.001, clock());
+      backAt = Infinity;
+    },
+    // 확인용: 메시 수, 한 장면을 그리는 데 든 그리기 호출 수와 삼각형 수
     info() {
       let meshes = 0;
       scene.traverse((node) => {
         if (node.isMesh) meshes += 1;
       });
-      return { meshes, calls: renderer.info.render.calls };
+      return { meshes, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
     },
   };
 }

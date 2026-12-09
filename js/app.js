@@ -208,8 +208,16 @@ async function loadCourt() {
   } catch {
     court = null;
   }
-  if (court !== null) document.documentElement.dataset.scene = 'on'; // 화면 배치가 3D 자리를 내어 준다
+  if (court === null) return;
+  document.documentElement.dataset.scene = 'on'; // 화면 배치가 3D 자리를 내어 준다
+  court.setCase(state.item); // 불러오는 사이에 재판이 시작됐을 수도 있다
   placeCourt();
+}
+
+// 질문을 읽는 동안 법정(질문 카드)을 누르면 재판장이 판사봉을 내려친다.
+function knockCourt() {
+  if (state.phase !== 'asking') return;
+  if (court?.knock()) buzz(18);
 }
 
 function replay(node, className) {
@@ -352,6 +360,7 @@ function startTrial(event) {
   state.phase = 'asking';
   state.incident = planIncident();
   el.examCase.textContent = `${state.item} 구매 청구 · ${formatWon(state.price)}원`;
+  court?.setCase(state.item);
   show('exam');
   renderQuestion();
 }
@@ -384,6 +393,7 @@ function renderQuestion() {
   replay(el.bench, 'is-enter');
   replay(el.answers, 'is-enter');
   el.question.focus({ preventScroll: true });
+  court?.ask();
 }
 
 function choose(score) {
@@ -401,6 +411,7 @@ function choose(score) {
   el.galleryLine.textContent = REACTIONS[QUESTIONS[state.step].key][score];
   el.gallery.dataset.mood = String(score);
   el.gallery.classList.add('is-on');
+  court?.react(score);
 
   state.skipAt = performance.now() + SKIP_GUARD_MS;
   state.reactionTimer = window.setTimeout(advance, REACTION_MS);
@@ -943,6 +954,7 @@ el.choices.forEach((button) => {
   button.addEventListener('click', () => choose(Number(button.dataset.score)));
 });
 screens.exam.addEventListener('click', skipReaction);
+el.bench.addEventListener('click', knockCourt);
 el.object.addEventListener('click', () => respond('object'));
 el.admit.addEventListener('click', () => respond('admit'));
 // 판사봉은 손가락이 닿는 순간 내려친다. 키보드로 누른 경우(detail 0)는 click으로 받는다.
