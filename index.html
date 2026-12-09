@@ -120,6 +120,8 @@
         <section class="card-part">
           <h3>이유</h3>
           <p id="card-reason" class="card-reason"></p>
+          <!-- 6-5. 돌발 상황이 있었던 재판에만 보인다 -->
+          <p id="card-incident" class="card-incident" hidden><span>특기 사항</span><span id="card-incident-text"></span></p>
         </section>
         <p id="card-closing" class="card-closing"></p>
         <footer class="card-foot">
@@ -133,6 +135,43 @@
         <button type="button" id="btn-again" class="btn btn-primary">또 살 게 있습니까?</button>
       </div>
     </section>
+
+    <!-- 6-5. 돌발 상황(증인 출석): "잠깐!" → 증인의 폭로 → 피고의 대응 → 재판부의 정리 -->
+    <div id="incident" class="incident" role="dialog" aria-modal="true" aria-labelledby="incident-title" hidden>
+      <div class="incident-tape" aria-hidden="true"><span id="incident-tape"></span></div>
+
+      <div class="incident-intro">
+        <p class="incident-shout">잠깐!</p>
+        <p id="incident-title" class="incident-title">증인이 출석했습니다</p>
+      </div>
+
+      <div class="incident-stage">
+        <!-- 증언. [이의 있습니다!]를 누르면 이 위에 도장이 찍힌다 -->
+        <p id="incident-quote" class="incident-quote" tabindex="-1">
+          <span id="incident-quote-text"></span>
+          <span class="stamp-objection" aria-hidden="true">이의 있음!</span>
+        </p>
+        <div class="witness-box">
+          <div id="witness" class="witness" aria-hidden="true">
+            <div class="witness-body"><i></i><i></i></div>
+          </div>
+          <div class="witness-stand"><span id="witness-name" class="witness-name"></span></div>
+        </div>
+      </div>
+
+      <!-- 버튼 자리. 대응이 끝나면 같은 자리에 재판부의 정리가 뜬다 -->
+      <div class="incident-foot">
+        <div class="incident-actions">
+          <span class="incident-timer" aria-hidden="true"></span>
+          <button type="button" id="btn-object" class="btn btn-object">이의 있습니다!</button>
+          <button type="button" id="btn-admit" class="btn btn-admit">인정합니다</button>
+        </div>
+        <p id="incident-ruling" class="incident-ruling" tabindex="-1">
+          <span class="chip chip-court">재판부</span>
+          <span id="incident-ruling-text"></span>
+        </p>
+      </div>
+    </div>
 
     <!-- 판결 선고 연출: 물건의 최후 변론 → "판결을 선고합니다" → 도장 → 판결문 카드 -->
     <div id="ceremony" class="ceremony" aria-hidden="true" hidden>

@@ -566,6 +566,18 @@ button { cursor: pointer; touch-action: manipulation; }
 .card-order { font-size: 21px; font-weight: 700; line-height: 1.45; text-align: center; }
 .card-reason { font-size: 16px; line-height: 1.75; }
 
+/* 6-5. 돌발 상황이 있었던 재판의 특기 사항 */
+.card-incident {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--wood);
+  background: rgba(107, 74, 46, 0.08);
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+.card-incident span:first-child { margin-right: 8px; color: var(--wood); font-weight: 700; }
+
 .card-closing {
   margin-top: 22px;
   padding: 12px 8px;
@@ -1007,10 +1019,401 @@ button { cursor: pointer; touch-action: manipulation; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
 
+/* ───────── 6-5. 돌발 상황: 증인 출석 ───────── */
+
+.incident {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  justify-items: center;
+  background: var(--navy);
+  color: var(--paper);
+  overflow: hidden;
+  animation: incident-flash 0.36s ease-out;
+}
+.incident.is-out { animation: fade-out 0.2s ease forwards; }
+.incident :focus-visible { outline-color: var(--paper); }
+/* 빨갛게 번쩍하며 재판이 멈춘다 */
+@keyframes incident-flash {
+  from { background-color: var(--stamp); }
+  to { background-color: var(--navy); }
+}
+
+/* "돌발 상황" 띠: 속보처럼 옆으로 흐른다 */
+.incident-tape {
+  width: 120%; /* 기울여도 양 끝이 비지 않게 */
+  margin-top: calc(22px + env(safe-area-inset-top, 0px));
+  padding: 7px 0;
+  background: var(--stamp);
+  box-shadow: 0 4px 0 rgba(31, 27, 22, 0.4);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  white-space: pre;
+  overflow: hidden;
+  rotate: -3deg;
+}
+/* 같은 글이 짝수 번 이어져 있어 절반만큼 밀면 처음과 똑같아진다 */
+.incident-tape span { display: inline-block; animation: tape-run 40s linear infinite; }
+@keyframes tape-run { to { translate: -50% 0; } }
+.incident.is-intro .incident-tape { animation: tape-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+@keyframes tape-in { from { translate: 100% 0; } }
+
+/* "잠깐!" */
+.incident-intro { display: none; grid-row: 2; align-self: center; padding-bottom: 60px; text-align: center; }
+.incident.is-intro .incident-intro { display: block; }
+.incident-shout {
+  font-size: 84px;
+  font-weight: 900;
+  line-height: 1;
+  text-shadow: 5px 5px 0 var(--stamp);
+  rotate: -6deg;
+  animation: shout-in 0.32s cubic-bezier(0.2, 1.6, 0.4, 1) 0.08s backwards;
+}
+.incident-title {
+  margin-top: 26px;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  animation: rise-in 0.26s ease 0.34s backwards;
+}
+@keyframes shout-in {
+  from { opacity: 0; scale: 2.8; }
+  to { opacity: 1; scale: 1; }
+}
+
+/* 증언과 증인석 */
+.incident-stage {
+  display: none;
+  grid-row: 2;
+  align-self: center;
+  justify-items: center;
+  gap: 20px;
+  width: min(100%, 480px);
+  padding: 8px var(--gutter);
+}
+.incident:not(.is-intro) .incident-stage { display: grid; }
+.incident.has-objection .incident-stage { animation: quake 0.36s linear 0.16s; }
+
+.incident-quote {
+  position: relative;
+  width: 100%;
+  padding: 20px 18px 22px;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 6px 0 rgba(31, 27, 22, 0.5);
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.5;
+  text-align: center;
+  animation: bubble-in 0.26s cubic-bezier(0.2, 1.5, 0.4, 1) 0.2s backwards;
+}
+.incident-quote:focus { outline: none; }
+/* 말풍선 꼬리: 아래의 증인을 가리킨다 */
+.incident-quote::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -10px;
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  border-right: 2px solid var(--ink);
+  border-bottom: 2px solid var(--ink);
+  background: var(--paper);
+  transform: rotate(45deg);
+}
+@keyframes bubble-in {
+  from { opacity: 0; scale: 0.8; }
+  to { opacity: 1; scale: 1; }
+}
+/* 이의가 받아들여지면 증언은 기록에서 지워진다 */
+.incident[data-outcome="sustained"] #incident-quote-text {
+  opacity: 0.5;
+  text-decoration: line-through;
+  text-decoration-color: var(--stamp);
+  text-decoration-thickness: 3px;
+}
+
+/* "이의 있음!" 도장: 증언 위에 쾅 찍힌다 */
+.stamp-objection {
+  position: absolute;
+  right: 2px;
+  bottom: -36px;
+  z-index: 1;
+  display: none;
+  padding: 5px 14px 7px;
+  border: 4px solid var(--stamp);
+  border-radius: 8px;
+  background: rgba(246, 241, 231, 0.92);
+  color: var(--stamp);
+  font-family: var(--serif);
+  font-size: 29px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  line-height: 1.2;
+  rotate: -8deg;
+  pointer-events: none;
+}
+.incident.has-objection .stamp-objection {
+  display: block;
+  animation: objection-slam 0.3s cubic-bezier(0.3, 0, 0.2, 1) backwards;
+}
+@keyframes objection-slam {
+  0% { opacity: 0; scale: 3.4; }
+  60% { opacity: 1; scale: 0.9; }
+  80% { scale: 1.06; }
+  100% { scale: 1; }
+}
+
+/* 증인석: 증인이 나무 단 뒤에서 쑥 올라온다 */
+.witness-box { display: grid; justify-items: center; padding-top: 12px; overflow: hidden; }
+.witness {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 120px;
+  height: 104px;
+  transition: translate 0.4s ease-in;
+  animation: witness-up 0.36s cubic-bezier(0.2, 1.5, 0.4, 1) 0.06s backwards;
+}
+@keyframes witness-up { from { translate: 0 116px; } }
+.witness-body {
+  --face: var(--ink); /* 눈과 입의 색 */
+  --eye-top: 36px;
+  position: relative;
+  flex: none;
+  transform-origin: 50% 100%;
+  animation: witness-bob 0.42s ease-in-out 0.4s infinite alternate;
+}
+@keyframes witness-bob {
+  from { rotate: -3deg; }
+  to { rotate: 3deg; }
+}
+.witness-body i {
+  position: absolute;
+  left: calc(50% - 18px);
+  top: var(--eye-top);
+  width: 9px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--face);
+  animation: witness-blink 2.6s linear infinite;
+}
+.witness-body i + i { left: calc(50% + 9px); }
+@keyframes witness-blink {
+  0%, 90%, 100% { scale: 1 1; }
+  95% { scale: 1 0.1; }
+}
+/* 입: 증언하는 동안 뻐끔거린다 */
+.witness-body::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: calc(var(--eye-top) + 18px);
+  width: 12px;
+  height: 9px;
+  margin-left: -6px;
+  border-radius: 50%;
+  background: var(--face);
+  animation: witness-talk 0.2s ease-in-out infinite alternate;
+}
+@keyframes witness-talk { to { scale: 1 0.35; } }
+
+/* 영수증: 위쪽이 뜯긴 종이 */
+.witness[data-who="receipt"] .witness-body {
+  width: 66px;
+  height: 100px;
+  background:
+    linear-gradient(var(--ink-line), var(--ink-line)) 50% 18px / 30px 3px no-repeat,
+    linear-gradient(var(--ink-line), var(--ink-line)) 50% 74px / 40px 3px no-repeat,
+    linear-gradient(var(--ink-line), var(--ink-line)) 50% 83px / 40px 3px no-repeat,
+    var(--paper);
+  clip-path: polygon(0 6%, 12.5% 0, 25% 6%, 37.5% 0, 50% 6%, 62.5% 0, 75% 6%, 87.5% 0, 100% 6%, 100% 100%, 0 100%);
+}
+/* 서랍: 손잡이가 입이다 */
+.witness[data-who="drawer"] .witness-body {
+  --face: var(--paper);
+  --eye-top: 26px;
+  width: 104px;
+  height: 80px;
+  border: 3px solid var(--paper);
+  border-radius: 6px;
+  background: linear-gradient(var(--paper), var(--paper)) 50% 10px / 100% 3px no-repeat, var(--wood);
+}
+.witness[data-who="drawer"] .witness-body::after { width: 30px; height: 9px; margin-left: -15px; border-radius: 5px; }
+/* 달력: 빨간 머리띠와 고리 두 개 */
+.witness[data-who="calendar"] .witness-body {
+  --eye-top: 44px;
+  width: 86px;
+  height: 96px;
+  border-radius: 8px;
+  background: linear-gradient(var(--stamp) 0 24px, var(--paper) 24px);
+}
+.witness[data-who="calendar"] .witness-body::before {
+  content: "";
+  position: absolute;
+  left: 20px;
+  top: -7px;
+  width: 8px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--paper);
+  box-shadow: 38px 0 0 var(--paper);
+}
+/* 장바구니: 빨간 바구니와 손잡이 */
+.witness[data-who="cart"] .witness-body {
+  --face: var(--paper);
+  --eye-top: 18px;
+  width: 100px;
+  height: 68px;
+  border: 3px solid var(--paper);
+  border-radius: 6px 6px 22px 22px;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 13px, rgba(246, 241, 231, 0.28) 13px 15px),
+    var(--stamp);
+}
+.witness[data-who="cart"] .witness-body::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: -33px;
+  height: 30px;
+  border: 3px solid var(--paper);
+  border-bottom: 0;
+  border-radius: 30px 30px 0 0;
+}
+/* 통장: 빨간 책등과 찍힌 줄 */
+.witness[data-who="bankbook"] .witness-body {
+  --eye-top: 24px;
+  width: 104px;
+  height: 76px;
+  border-radius: 6px;
+  background:
+    linear-gradient(var(--stamp), var(--stamp)) 0 0 / 12px 100% no-repeat,
+    linear-gradient(var(--ink-line), var(--ink-line)) 62% 60px / 56px 3px no-repeat,
+    var(--paper);
+}
+/* 책등만큼 얼굴을 오른쪽으로 옮긴다 */
+.witness[data-who="bankbook"] .witness-body i { margin-left: 6px; }
+.witness[data-who="bankbook"] .witness-body::after { margin-left: 0; }
+
+.witness-stand {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 190px;
+  height: 48px;
+  margin-top: -8px;
+  border: 2px solid var(--paper);
+  border-radius: 8px 8px 0 0;
+  background: var(--wood);
+  box-shadow: inset 0 7px 0 rgba(31, 27, 22, 0.24);
+}
+.witness-name {
+  margin-top: 5px;
+  padding: 3px 12px;
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+/* 재판부가 정리하면: 이의가 받아들여진 증인은 풀이 죽고, 나머지는 으쓱거린다 */
+.incident.is-ruling .witness-body,
+.incident.is-ruling .witness-body::after { animation: none; }
+.incident[data-outcome="sustained"] .witness { translate: 0 34px; }
+.incident.is-ruling:not([data-outcome="sustained"]) .witness { animation: crowd-hop 0.3s ease-out 3; }
+
+/* 버튼 자리. 대응이 끝나면 같은 자리에 재판부의 정리가 뜬다 */
+.incident-foot {
+  grid-row: 3;
+  display: grid;
+  width: min(100%, 480px);
+  padding: 0 var(--gutter) calc(20px + env(safe-area-inset-bottom, 0px));
+}
+.incident-foot > * { grid-area: 1 / 1; visibility: hidden; }
+.incident-actions { display: grid; align-content: end; gap: 12px; }
+.incident.is-testimony .incident-actions {
+  visibility: visible;
+  animation: rise-in 0.24s ease 0.3s backwards;
+}
+
+/* 대응할 수 있는 남은 시간 */
+.incident-timer {
+  display: block;
+  height: 6px;
+  margin-bottom: 2px;
+  border-radius: 3px;
+  background: rgba(246, 241, 231, 0.2);
+  overflow: hidden;
+}
+.incident-timer::after {
+  content: "";
+  display: block;
+  height: 100%;
+  background: var(--paper);
+  transform-origin: 0 50%;
+}
+.incident.is-testimony .incident-timer::after {
+  animation: plea-countdown var(--choice-ms, 5000ms) linear forwards;
+}
+
+.btn-object {
+  min-height: 68px;
+  border-color: var(--paper);
+  background: var(--stamp);
+  box-shadow: 0 5px 0 rgba(31, 27, 22, 0.6);
+  color: var(--paper);
+  font-size: 23px;
+  letter-spacing: 1px;
+}
+.btn-object:active { transform: translateY(5px); box-shadow: 0 0 0 rgba(31, 27, 22, 0.6); }
+.incident.is-testimony .btn-object { animation: object-pulse 0.6s ease-in-out 0.7s infinite alternate; }
+@keyframes object-pulse { to { scale: 1.035; } }
+.btn-admit {
+  min-height: 52px;
+  border: 2px dashed var(--paper-soft);
+  background: transparent;
+  box-shadow: none;
+  color: var(--paper);
+  font-size: 16px;
+}
+.btn-admit:active { transform: none; background: rgba(246, 241, 231, 0.12); }
+
+.incident-ruling {
+  display: grid;
+  align-self: end;
+  justify-items: start;
+  gap: 10px;
+  padding: 16px 18px 20px;
+  border: 2px solid var(--paper);
+  border-radius: 14px 14px 14px 4px;
+  background: var(--ink);
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.45;
+}
+.incident-ruling:focus { outline: none; }
+.incident.is-ruling .incident-ruling {
+  visibility: visible;
+  animation: rise-in 0.24s ease backwards;
+}
+
 /* 움직임 줄이기 설정이면 연출을 생략한다 */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation: none !important;
     transition: none !important;
   }
+  /* 돌발 상황은 시간제한 없이 기다리므로 남은 시간 막대를 숨긴다 */
+  .incident-timer { visibility: hidden; }
 }

@@ -1,16 +1,29 @@
-// 화면 전환과 상태. 입정 → 심문(방청석 반응) → 최후 변론 → 판결문(HTML)
+// 화면 전환과 상태. 입정 → 심문(방청석 반응, 가끔 돌발 상황) → 최후 변론 → 판결문(HTML)
 import {
   QUESTIONS,
   REACTIONS,
   VERDICTS,
+  WITNESSES,
+  INCIDENT_OUTCOMES,
   judge,
   reasonFor,
   pickClosing,
   pickPlea,
+  pickTestimony,
+  ruleObjection,
+  incidentNote,
   convertFood,
 } from './judge.js';
 
 const REACTION_MS = 1100; // 방청석 반응이 떠 있는 시간
+// 6-5. 돌발 상황(증인 출석)
+const INCIDENT_CHANCE = 0.7; // 재판 10번 중 7번꼴로 일어난다
+const INCIDENT_INTRO_MS = 900; // "잠깐! 증인이 출석했습니다"
+const INCIDENT_CHOICE_MS = 5000; // 피고가 대응할 수 있는 시간
+const INCIDENT_GUARD_MS = 350; // 증언이 뜨자마자 눌린 손가락은 대응으로 치지 않는다
+const OBJECTION_MS = 620; // "이의 있음!" 도장이 찍히는 시간
+const INCIDENT_RULING_MS = 1900; // 재판부의 정리가 떠 있는 시간
+const INCIDENT_OUT_MS = 200; // 막이 걷히는 시간
 const PLEA_MS = 2600; // 물건의 최후 변론이 떠 있는 시간
 const SKIP_GUARD_MS = 250; // 연달아 누른 손가락이 연출을 곧바로 넘기지 않게 막는 시간
 const GAVEL_MS = 660; // "판결을 선고합니다"와 판사봉
@@ -66,10 +79,23 @@ const el = {
   cardFood: $('#card-food'),
   cardOrder: $('#card-order'),
   cardReason: $('#card-reason'),
+  cardIncident: $('#card-incident'),
+  cardIncidentText: $('#card-incident-text'),
   cardClosing: $('#card-closing'),
   cardDate: $('#card-date'),
   cardStamp: $('#card-stamp'),
   again: $('#btn-again'),
+
+  incident: $('#incident'),
+  incidentTape: $('#incident-tape'),
+  incidentQuote: $('#incident-quote'),
+  incidentQuoteText: $('#incident-quote-text'),
+  witness: $('#witness'),
+  witnessName: $('#witness-name'),
+  object: $('#btn-object'),
+  admit: $('#btn-admit'),
+  incidentRuling: $('#incident-ruling'),
+  incidentRulingText: $('#incident-ruling-text'),
 
   ceremony: $('#ceremony'),
   ceremonyStamp: $('#ceremony-stamp'),
@@ -85,8 +111,11 @@ const state = {
   seq: 0, // 사건 순번. 4단계에서 저장소(salmal.v1)로 옮긴다.
   touched: { name: false, price: false },
   priceBadChar: false,
-  phase: 'asking', // asking(답을 기다림) → reacting(방청석 반응) → sentencing(변론·선고)
+  // asking(답을 기다림) → reacting(방청석 반응) → 가끔 incident(돌발 상황) → sentencing(변론·선고)
+  phase: 'asking',
+  incident: null, // 이번 재판의 돌발 상황. 없으면 null, 있으면 { step, done, witness, note }
   reactionTimer: null,
+  incidentTimer: null,
   pleaTimer: null,
   skipAt: 0, // 이 시각 뒤에 누른 것만 "넘기기"로 친다
 };
@@ -194,6 +223,7 @@ function startTrial(event) {
   state.answers = QUESTIONS.map(() => null);
   state.step = 0;
   state.phase = 'asking';
+  state.incident = planIncident();
   el.examCase.textContent = `${state.item} 구매 청구 · ${formatWon(state.price)}원`;
   show('exam');
   renderQuestion();
@@ -258,6 +288,15 @@ function endReaction() {
 function advance() {
   if (state.phase !== 'reacting') return;
   endReaction();
+  if (incidentDue()) {
+    startIncident();
+    return;
+  }
+  proceed();
+}
+
+// 다음 질문으로 간다. 마지막 질문이었으면 선고로 간다.
+function proceed() {
   if (state.step < QUESTIONS.length - 1) {
     state.phase = 'asking';
     state.step += 1;
@@ -291,6 +330,106 @@ function goBack() {
   renderQuestion();
 }
 
+/* ───────── 6-5. 돌발 상황: 증인 출석 ───────── */
+
+// 재판을 시작할 때 일어날지와 어느 질문 뒤에 일어날지를 정한다. 판결에는 영향을 주지 않는다.
+function planIncident(random = Math.random) {
+  if (random() >= INCIDENT_CHANCE) return null;
+  return { step: Math.floor(random() * QUESTIONS.length), done: false, witness: '', note: '' };
+}
+
+const incidentDue = () =>
+  state.incident !== null && !state.incident.done && state.incident.step === state.step;
+
+// "잠깐! 증인이 출석했습니다"
+function startIncident() {
+  const witness = WITNESSES[QUESTIONS[state.step].key];
+  state.phase = 'incident';
+  state.incident.done = true; // [이전]으로 돌아가 다시 답해도 또 일어나지 않는다
+  state.incident.witness = witness.name;
+
+  el.witness.dataset.who = witness.id;
+  el.witnessName.textContent = `증인 · ${witness.name}`;
+  el.incidentQuoteText.textContent = `"${pickTestimony(QUESTIONS[state.step].key)}"`;
+  el.incidentRulingText.textContent = '';
+  delete el.incident.dataset.outcome;
+  el.incident.style.setProperty('--choice-ms', `${INCIDENT_CHOICE_MS}ms`); // 남은 시간 막대와 맞춘다
+  el.incident.className = 'incident is-intro';
+  el.incident.hidden = false;
+  screens.exam.inert = true; // 막 뒤의 심문 화면은 잠시 건드릴 수 없다
+
+  buzz(60);
+  state.incidentTimer = window.setTimeout(openTestimony, INCIDENT_INTRO_MS);
+}
+
+// 진동을 지원하는 휴대폰만 짧게 떤다. 화면을 한 번도 누르지 않았으면 브라우저가 막으므로 건너뛴다.
+function buzz(pattern) {
+  if (reducedMotion.matches || !navigator.vibrate) return;
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+  navigator.vibrate(pattern);
+}
+
+// 증인의 폭로와 피고의 대응 버튼
+function openTestimony() {
+  el.incident.classList.replace('is-intro', 'is-testimony');
+  el.incidentQuote.focus({ preventScroll: true });
+  state.skipAt = performance.now() + INCIDENT_GUARD_MS;
+  // 움직임 줄이기 설정이면 남은 시간 막대가 보이지 않으므로 시간제한을 두지 않는다.
+  state.incidentTimer = reducedMotion.matches
+    ? null
+    : window.setTimeout(() => respond('silent'), INCIDENT_CHOICE_MS);
+}
+
+// 피고의 대응: object(이의) / admit(인정) / silent(시간 초과)
+function respond(action) {
+  if (state.phase !== 'incident' || !el.incident.classList.contains('is-testimony')) return;
+  if (action !== 'silent' && performance.now() < state.skipAt) return;
+  window.clearTimeout(state.incidentTimer);
+
+  if (action === 'object') {
+    // 증언 위에 "이의 있음!" 도장이 찍히고 화면이 흔들린다. 받아들여질지는 재판부 마음이다.
+    const outcome = ruleObjection();
+    el.incident.classList.replace('is-testimony', 'is-objecting');
+    el.incident.classList.add('has-objection');
+    buzz([40, 30, 90]);
+    state.incidentTimer = window.setTimeout(() => showRuling(outcome), OBJECTION_MS);
+  } else {
+    showRuling(action === 'admit' ? 'admitted' : 'silent');
+  }
+}
+
+// 재판부의 정리 한 줄. 버튼이 있던 자리에 뜬다.
+function showRuling(outcome) {
+  state.incident.note = incidentNote(state.incident.witness, outcome);
+  el.incident.dataset.outcome = outcome;
+  el.incidentRulingText.textContent = INCIDENT_OUTCOMES[outcome].ruling;
+  el.incident.classList.remove('is-testimony', 'is-objecting');
+  el.incident.classList.add('is-ruling');
+  el.incidentRuling.focus({ preventScroll: true });
+
+  state.skipAt = performance.now() + SKIP_GUARD_MS;
+  state.incidentTimer = window.setTimeout(endIncident, INCIDENT_RULING_MS);
+}
+
+function endIncident() {
+  if (state.phase !== 'incident' || !el.incident.classList.contains('is-ruling')) return;
+  window.clearTimeout(state.incidentTimer);
+  state.incidentTimer = null;
+
+  el.incident.classList.add('is-out');
+  window.setTimeout(() => {
+    el.incident.hidden = true;
+  }, INCIDENT_OUT_MS);
+  screens.exam.inert = false;
+  proceed();
+}
+
+// 재판부의 정리가 떠 있는 동안 화면을 누르면 기다리지 않고 넘어간다.
+function skipRuling() {
+  if (state.phase !== 'incident' || performance.now() < state.skipAt) return;
+  endIncident();
+}
+
 /* ───────── 판결 ───────── */
 
 function deliverVerdict() {
@@ -307,6 +446,7 @@ function deliverVerdict() {
     ...result,
     closing: pickClosing(result.verdict),
     plea: pickPlea(),
+    note: state.incident?.note ?? '', // 돌발 상황이 있었으면 특기 사항 한 줄
     createdAt: now,
   };
 
@@ -335,6 +475,8 @@ function renderCard(record) {
   el.cardFood.textContent = convertFood(record.price).text;
   el.cardOrder.textContent = verdict.order;
   el.cardReason.textContent = reasonFor(record);
+  el.cardIncident.hidden = !record.note;
+  el.cardIncidentText.textContent = record.note;
   el.cardClosing.textContent = record.closing;
   el.cardDate.textContent = `${date.getFullYear()}. ${date.getMonth() + 1}. ${date.getDate()}.`;
   el.cardDate.dateTime = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
@@ -418,10 +560,18 @@ el.choices.forEach((button) => {
   button.addEventListener('click', () => choose(Number(button.dataset.score)));
 });
 screens.exam.addEventListener('click', skipReaction);
+el.object.addEventListener('click', () => respond('object'));
+el.admit.addEventListener('click', () => respond('admit'));
+el.incident.addEventListener('click', skipRuling);
 el.ceremony.addEventListener('click', skipPlea);
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' || event.key === ' ' || event.key === 'Escape') skipPlea();
+  if (event.key === 'Enter' || event.key === ' ' || event.key === 'Escape') {
+    skipRuling();
+    skipPlea();
+  }
 });
 el.again.addEventListener('click', retry);
 
+// "돌발 상황" 띠: 넓은 화면에서도 끊기지 않게 넉넉히 이어 붙인다(짝수 번이라야 매끄럽게 돈다).
+el.incidentTape.textContent = '돌발 상황 · '.repeat(40);
 renderEntry();

@@ -1,4 +1,4 @@
-// 판결 규칙(순수 함수)과 문구. 문구는 PLAN.md 3-2, 4, 5번 그대로다.
+// 판결 규칙(순수 함수)과 문구. 문구는 PLAN.md 3-2, 4, 5, 6번 그대로다.
 
 // 선택지의 순서가 곧 점수다(0점, 1점, 2점).
 export const QUESTIONS = [
@@ -70,6 +70,92 @@ export const LAST_PLEAS = [
 
 export function pickPlea(random = Math.random) {
   return LAST_PLEAS[Math.floor(random() * LAST_PLEAS.length)];
+}
+
+// 6-5. 돌발 상황: 증인 출석. WITNESSES[질문 key]
+// 판결(judge)에는 영향을 주지 않고, 판결문의 특기 사항 한 줄로만 남는다.
+export const WITNESSES = {
+  need: {
+    id: 'receipt',
+    name: '영수증',
+    lines: [
+      "지난달에도 '이것만 있으면 된다'는 말을 들었습니다.",
+      '피고는 저를 받자마자 구겨서 버립니다. 떳떳하면 왜 그러겠습니까.',
+      "'꼭 필요해서 샀다'던 물건들, 제가 다 기억합니다.",
+    ],
+  },
+  duplicate: {
+    id: 'drawer',
+    name: '서랍',
+    lines: [
+      '비슷한 물건이 제 안에서 아직 근무 중입니다.',
+      '저는 이미 만석입니다. 더 넣을 자리가 없습니다.',
+      '피고는 저를 마지막으로 열어 본 날도 기억 못 합니다.',
+    ],
+  },
+  usage: {
+    id: 'calendar',
+    name: '달력',
+    lines: [
+      "피고의 '매일'은 보통 사흘을 넘기지 못했습니다.",
+      '작년 이맘때 산 물건의 행방을 저는 알고 있습니다.',
+      '한 달 뒤 날짜에 동그라미를 쳐 두겠습니다. 그때 다시 봅시다.',
+    ],
+  },
+  maturity: {
+    id: 'cart',
+    name: '장바구니',
+    lines: [
+      '피고는 어젯밤 새벽 두 시에 저를 열었습니다.',
+      '저한테 담긴 물건이 이것 하나가 아닙니다.',
+      '피고는 담았다 뺐다를 벌써 세 번 반복했습니다.',
+    ],
+  },
+  wallet: {
+    id: 'bankbook',
+    name: '통장',
+    lines: [
+      '저는 월말마다 숨이 찹니다, 재판장님.',
+      '피고는 저를 보고 한숨 쉰 지 사흘도 안 됐습니다.',
+      '저를 확인하지 않는다고 제가 늘어나는 것은 아닙니다.',
+    ],
+  },
+};
+
+/** 방금 답한 질문에 맞는 증인의 증언 3개 중 하나 */
+export function pickTestimony(key, random = Math.random) {
+  const { lines } = WITNESSES[key];
+  return lines[Math.floor(random() * lines.length)];
+}
+
+// 피고의 대응별 재판부의 정리(ruling)와 판결문 특기 사항(note)
+export const INCIDENT_OUTCOMES = {
+  sustained: {
+    ruling: '이의를 받아들입니다. 증언은 기록에서 지웁니다.',
+    note: '피고의 이의가 받아들여져 증언은 기록에서 지워졌다.',
+  },
+  overruled: {
+    ruling: '이의를 기각합니다. 증언은 기록에 남깁니다.',
+    note: '피고가 이의를 제기하였으나 기각되었다.',
+  },
+  admitted: {
+    ruling: '순순히 인정하는군요. 기록에 남깁니다.',
+    note: '피고는 증언을 순순히 인정하였다.',
+  },
+  silent: {
+    ruling: '침묵은 인정으로 봅니다. 기록에 남깁니다.',
+    note: '피고는 끝내 입을 열지 못하였다.',
+  },
+};
+
+/** 이의가 받아들여질지는 반반이다. */
+export function ruleObjection(random = Math.random) {
+  return random() < 0.5 ? 'sustained' : 'overruled';
+}
+
+/** 판결문에 적는 특기 사항 한 줄 */
+export function incidentNote(witnessName, outcome) {
+  return `증인 ${witnessName} 출석. ${INCIDENT_OUTCOMES[outcome].note}`;
 }
 
 export const VERDICTS = {
