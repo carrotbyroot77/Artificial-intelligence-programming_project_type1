@@ -167,7 +167,7 @@
       </div>
     </section>
 
-    <!-- 6-5. 돌발 상황(증인 출석): "잠깐!" → 증인의 폭로 → 피고의 대응 → 재판부의 정리 -->
+    <!-- 6-5. 돌발 상황(증인 출석 · 방청석 소란 · 희귀 사건): "잠깐!" → 무대 → 피고의 대응 → 재판부의 정리 -->
     <div id="incident" class="incident" role="dialog" aria-modal="true" aria-labelledby="incident-title" hidden>
       <div class="incident-tape" aria-hidden="true"><span id="incident-tape"></span></div>
 
@@ -176,7 +176,27 @@
         <p id="incident-title" class="incident-title">증인이 출석했습니다</p>
       </div>
 
-      <div class="incident-stage">
+      <!-- 방청석 소란: 판사봉을 연타하면 정숙 게이지가 차고 방청객이 잠잠해진다 -->
+      <div id="uproar" class="uproar" hidden>
+        <p class="uproar-hint">판사봉을 두드려 방청석을 조용히 시키십시오</p>
+        <div class="uproar-crowd" aria-hidden="true">
+          <span class="shout">웅성웅성</span>
+          <span class="shout">사라!</span>
+          <span class="shout">사지 마!</span>
+          <span class="shout">얼마래?</span>
+          <span class="shout">또 사?</span>
+          <div class="heads heads--light"><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+        <div class="calm">
+          <span aria-hidden="true">소란</span>
+          <div id="uproar-gauge" class="calm-bar" role="progressbar" aria-label="정숙 게이지"
+               aria-valuemin="0" aria-valuemax="12" aria-valuenow="0"><i></i></div>
+          <span aria-hidden="true">정숙</span>
+        </div>
+      </div>
+
+      <!-- 증인 출석과 희귀 사건: 말풍선과 증인석(희귀 사건에서는 불청객이 올라온다) -->
+      <div id="incident-stage" class="incident-stage">
         <!-- 증언. [이의 있습니다!]를 누르면 이 위에 도장이 찍힌다 -->
         <p id="incident-quote" class="incident-quote" tabindex="-1">
           <span id="incident-quote-text"></span>
@@ -196,6 +216,12 @@
           <span class="incident-timer" aria-hidden="true"></span>
           <button type="button" id="btn-object" class="btn btn-object">이의 있습니다!</button>
           <button type="button" id="btn-admit" class="btn btn-admit">인정합니다</button>
+          <button type="button" id="btn-gavel" class="btn btn-gavel" hidden>
+            <span class="mallet" aria-hidden="true"><i></i></span>
+            <span>정숙!</span>
+            <span id="uproar-bang" class="bang" aria-hidden="true">탕!</span>
+          </button>
+          <button type="button" id="btn-settle" class="btn btn-object btn-settle" hidden></button>
         </div>
         <p id="incident-ruling" class="incident-ruling" tabindex="-1">
           <span class="chip chip-court">재판부</span>

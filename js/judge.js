@@ -72,8 +72,16 @@ export function pickPlea(random = Math.random) {
   return LAST_PLEAS[Math.floor(random() * LAST_PLEAS.length)];
 }
 
-// 6-5. 돌발 상황: 증인 출석. WITNESSES[질문 key]
-// 판결(judge)에는 영향을 주지 않고, 판결문의 특기 사항 한 줄로만 남는다.
+// 6-5. 돌발 상황. 판결(judge)에는 영향을 주지 않고, 판결문의 특기 사항 한 줄로만 남는다.
+/** 종류 고르기: 10번 중 증인 출석 6번, 방청석 소란 3번, 희귀 사건 1번꼴 */
+export function pickIncidentKind(random = Math.random) {
+  const roll = random();
+  if (roll < 0.6) return 'witness';
+  if (roll < 0.9) return 'uproar';
+  return 'rare';
+}
+
+// 증인 출석. WITNESSES[질문 key]
 export const WITNESSES = {
   need: {
     id: 'receipt',
@@ -156,6 +164,89 @@ export function ruleObjection(random = Math.random) {
 /** 판결문에 적는 특기 사항 한 줄 */
 export function incidentNote(witnessName, outcome) {
   return `증인 ${witnessName} 출석. ${INCIDENT_OUTCOMES[outcome].note}`;
+}
+
+// 방청석 소란: 판사봉을 이만큼 두드리면 정숙 게이지가 가득 찬다
+export const UPROAR_TAPS = 12;
+
+/**
+ * 소란의 결과. taps: 두드린 횟수, ms: 12번을 채우는 데 걸린 시간
+ * 반환값: { outcome, ruling(재판부의 정리), note(판결문 특기 사항) }
+ */
+export function settleUproar(taps, ms = 0) {
+  if (taps >= UPROAR_TAPS) {
+    const seconds = (Math.max(ms, 100) / 1000).toFixed(1);
+    return {
+      outcome: 'calmed',
+      ruling: '조용해졌군요. 판사봉은 돌려주십시오.',
+      note: `방청석 소란. 피고가 판사봉 ${UPROAR_TAPS}연타로 ${seconds}초 만에 가라앉혔다.`,
+    };
+  }
+  if (taps > 0) {
+    return {
+      outcome: 'failed',
+      ruling: '그 손목으로는 안 됩니다. 재판부가 정리합니다.',
+      note: `방청석 소란. 피고가 판사봉을 ${taps}번 두드렸으나 역부족이었다.`,
+    };
+  }
+  return {
+    outcome: 'idle',
+    ruling: '피고도 구경만 합니까. 재판부가 정리합니다.',
+    note: '방청석 소란. 피고는 구경만 하였다.',
+  };
+}
+
+// 희귀 사건: 버튼 하나로 수습한다. settled(피고가 누름) / missed(시간 초과)
+export const RARE_EVENTS = [
+  {
+    id: 'cat',
+    title: '고양이가 난입했습니다',
+    line: '"야옹."',
+    tag: '난입 · 고양이',
+    action: '정중히 내보낸다',
+    settled: {
+      ruling: '귀엽지만 방청은 조용히 해야 합니다. 재판을 계속합니다.',
+      note: '심문 도중 고양이가 난입하였으나 피고가 정중히 내보냈다.',
+    },
+    missed: {
+      ruling: '피고가 넋을 놓아 재판부가 직접 내보냈습니다.',
+      note: '심문 도중 고양이가 난입하였고, 피고는 넋을 놓고 바라보았다.',
+    },
+  },
+  {
+    id: 'blackout',
+    title: '법정에 불이 나갔습니다',
+    line: '어둠 속에서 결제 창 여는 소리가 납니다.',
+    tag: '정전',
+    action: '불을 켠다',
+    settled: {
+      ruling: '어둠을 틈타 결제하지 않았기를 바랍니다. 재판을 계속합니다.',
+      note: '심문 도중 정전이 있었으나 피고가 불을 켰다.',
+    },
+    missed: {
+      ruling: '불은 재판부가 켰습니다. 그사이 결제하지 않았기를 바랍니다.',
+      note: '심문 도중 정전이 있었고, 피고는 어둠 속에서 가만히 있었다.',
+    },
+  },
+  {
+    id: 'courier',
+    title: '택배 기사가 들어왔습니다',
+    line: '"주문하신 분 계십니까?"',
+    tag: '방문 · 택배 기사',
+    action: '아직 안 샀습니다',
+    settled: {
+      ruling: '아직 판결 전입니다. 택배 기사는 돌려보냅니다.',
+      note: '심문 도중 택배 기사가 찾아왔으나 피고가 돌려보냈다.',
+    },
+    missed: {
+      ruling: '대답이 없군요. 벌써 주문한 것은 아니기를 바랍니다.',
+      note: '심문 도중 택배 기사가 찾아왔고, 피고는 대답하지 못하였다.',
+    },
+  },
+];
+
+export function pickRareEvent(random = Math.random) {
+  return RARE_EVENTS[Math.floor(random() * RARE_EVENTS.length)];
 }
 
 export const VERDICTS = {

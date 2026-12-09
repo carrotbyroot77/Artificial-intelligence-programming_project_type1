@@ -1153,7 +1153,7 @@ button { cursor: pointer; touch-action: manipulation; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
 
-/* ───────── 6-5. 돌발 상황: 증인 출석 ───────── */
+/* ───────── 6-5. 돌발 상황: 틀과 증인 출석 ───────── */
 
 .incident {
   position: fixed;
@@ -1165,6 +1165,7 @@ button { cursor: pointer; touch-action: manipulation; }
   background: var(--navy);
   color: var(--paper);
   overflow: hidden;
+  transition: background-color 0.3s ease; /* 정전이 끝나면 다시 밝아진다 */
   animation: incident-flash 0.36s ease-out;
 }
 .incident.is-out { animation: fade-out 0.2s ease forwards; }
@@ -1188,6 +1189,7 @@ button { cursor: pointer; touch-action: manipulation; }
   white-space: pre;
   overflow: hidden;
   rotate: -3deg;
+  transition: opacity 0.3s ease;
 }
 /* 같은 글이 짝수 번 이어져 있어 절반만큼 밀면 처음과 똑같아진다 */
 .incident-tape span { display: inline-block; animation: tape-run 40s linear infinite; }
@@ -1449,6 +1451,7 @@ button { cursor: pointer; touch-action: manipulation; }
   border-radius: 8px 8px 0 0;
   background: var(--wood);
   box-shadow: inset 0 7px 0 rgba(31, 27, 22, 0.24);
+  transition: opacity 0.3s ease;
 }
 .witness-name {
   margin-top: 5px;
@@ -1465,7 +1468,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .incident.is-ruling .witness-body,
 .incident.is-ruling .witness-body::after { animation: none; }
 .incident[data-outcome="sustained"] .witness { translate: 0 34px; }
-.incident.is-ruling:not([data-outcome="sustained"]) .witness { animation: crowd-hop 0.3s ease-out 3; }
+.incident[data-kind="witness"].is-ruling:not([data-outcome="sustained"]) .witness { animation: crowd-hop 0.3s ease-out 3; }
 
 /* 버튼 자리. 대응이 끝나면 같은 자리에 재판부의 정리가 뜬다 */
 .incident-foot {
@@ -1476,7 +1479,7 @@ button { cursor: pointer; touch-action: manipulation; }
 }
 .incident-foot > * { grid-area: 1 / 1; visibility: hidden; }
 .incident-actions { display: grid; align-content: end; gap: 12px; }
-.incident.is-testimony .incident-actions {
+.incident.is-acting .incident-actions {
   visibility: visible;
   animation: rise-in 0.24s ease 0.3s backwards;
 }
@@ -1497,7 +1500,7 @@ button { cursor: pointer; touch-action: manipulation; }
   background: var(--paper);
   transform-origin: 0 50%;
 }
-.incident.is-testimony .incident-timer::after {
+.incident.is-acting .incident-timer::after {
   animation: plea-countdown var(--choice-ms, 5000ms) linear forwards;
 }
 
@@ -1511,7 +1514,7 @@ button { cursor: pointer; touch-action: manipulation; }
   letter-spacing: 1px;
 }
 .btn-object:active { transform: translateY(5px); box-shadow: 0 0 0 rgba(31, 27, 22, 0.6); }
-.incident.is-testimony .btn-object { animation: object-pulse 0.6s ease-in-out 0.7s infinite alternate; }
+.incident.is-acting .btn-object { animation: object-pulse 0.6s ease-in-out 0.7s infinite alternate; }
 @keyframes object-pulse { to { scale: 1.035; } }
 .btn-admit {
   min-height: 52px;
@@ -1541,6 +1544,277 @@ button { cursor: pointer; touch-action: manipulation; }
   visibility: visible;
   animation: rise-in 0.24s ease backwards;
 }
+
+/* ───────── 6-5. 돌발 상황: 방청석 소란 ───────── */
+
+/* --noise: 방청석이 시끄러운 정도(1 한창 → 0 조용), --calm: 정숙 게이지(0 → 1) */
+.uproar {
+  display: none;
+  grid-row: 2;
+  align-self: center;
+  justify-items: center;
+  gap: 16px;
+  width: min(100%, 480px);
+  padding: 8px var(--gutter);
+}
+.incident:not(.is-intro) .uproar { display: grid; }
+/* 판사봉이 내려칠 때마다 법정이 덜컹한다 */
+.uproar.is-hit { animation: uproar-jolt 0.12s linear; }
+@keyframes uproar-jolt { 50% { translate: 0 4px; } }
+
+.uproar-hint {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: balance;
+  word-break: keep-all;
+  animation: rise-in 0.24s ease 0.1s backwards;
+}
+.incident.is-ruling .uproar-hint { visibility: hidden; } /* 정리가 뜨면 안내는 치운다 */
+
+.uproar-crowd { position: relative; width: 100%; height: 176px; }
+.uproar-crowd .heads {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 0 4px;
+  border-bottom: 2px solid var(--paper);
+}
+/* 제각각 들썩인다. 조용해질수록 폭이 줄어 가만히 선다 */
+.uproar-crowd .heads i { animation: uproar-hop 0.24s ease-in-out infinite alternate; }
+.uproar-crowd .heads i:nth-child(2) { animation-duration: 0.19s; animation-delay: -0.1s; }
+.uproar-crowd .heads i:nth-child(3) { animation-duration: 0.29s; }
+.uproar-crowd .heads i:nth-child(4) { animation-duration: 0.21s; animation-delay: -0.05s; }
+.uproar-crowd .heads i:nth-child(5) { animation-duration: 0.26s; animation-delay: -0.15s; }
+@keyframes uproar-hop {
+  from { translate: 0 0; rotate: calc(var(--noise, 1) * -6deg); }
+  to { translate: 0 calc(var(--noise, 1) * -14px); rotate: calc(var(--noise, 1) * 6deg); }
+}
+
+/* 떠다니는 말소리: 조용해질수록 옅어지고 작아진다 */
+.shout {
+  position: absolute;
+  padding: 5px 11px 6px;
+  border: 2px solid var(--ink);
+  border-radius: 14px 14px 14px 3px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+  opacity: var(--noise, 1);
+  scale: calc(0.6 + var(--noise, 1) * 0.4);
+  transition: opacity 0.15s ease, scale 0.15s ease;
+  animation: shout-bob 0.5s ease-in-out infinite alternate;
+}
+.shout:nth-child(1) { left: 2%; top: 4px; rotate: -7deg; }
+.shout:nth-child(2) {
+  right: 4%;
+  top: 0;
+  border-color: var(--paper);
+  border-radius: 14px 14px 3px 14px;
+  background: var(--stamp);
+  color: var(--paper);
+  rotate: 6deg;
+  animation-duration: 0.38s;
+  animation-delay: -0.2s;
+}
+.shout:nth-child(3) { left: 31%; top: 46px; rotate: 3deg; animation-delay: -0.35s; }
+.shout:nth-child(4) {
+  right: 0;
+  top: 80px;
+  border-radius: 14px 14px 3px 14px;
+  rotate: -5deg;
+  animation-duration: 0.44s;
+  animation-delay: -0.1s;
+}
+.shout:nth-child(5) {
+  left: 0;
+  top: 86px;
+  border-color: var(--paper);
+  background: var(--wood);
+  color: var(--paper);
+  rotate: 8deg;
+  animation-delay: -0.28s;
+}
+@keyframes shout-bob { to { translate: 0 -7px; } }
+
+/* 정숙 게이지: 12칸 */
+.calm {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+.calm-bar {
+  position: relative;
+  height: 20px;
+  border: 2px solid var(--paper);
+  border-radius: 10px;
+  background: rgba(31, 27, 22, 0.4);
+  overflow: hidden;
+}
+.calm-bar i {
+  display: block;
+  height: 100%;
+  background: var(--paper);
+  transform-origin: 0 50%;
+  scale: var(--calm, 0) 1;
+  transition: scale 0.1s ease-out;
+}
+.calm-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0 calc(100% / 12 - 2px),
+    var(--navy) calc(100% / 12 - 2px) calc(100% / 12)
+  );
+}
+
+/* 판사봉 버튼: 나무 받침. 손가락이 닿을 때마다 판사봉이 내려치고 "탕!"이 튄다 */
+.btn-gavel {
+  position: relative;
+  gap: 14px;
+  min-height: 96px;
+  border-color: var(--paper);
+  background: var(--wood);
+  box-shadow: 0 6px 0 rgba(31, 27, 22, 0.6);
+  color: var(--paper);
+  font-size: 30px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  touch-action: manipulation; /* 연타가 두 번 눌러 확대로 읽히지 않게 */
+  -webkit-tap-highlight-color: transparent;
+}
+.btn-gavel:active { transform: translateY(6px); box-shadow: 0 0 0 rgba(31, 27, 22, 0.6); }
+.btn-gavel.is-struck { animation: gavel-squash 0.14s linear; }
+@keyframes gavel-squash { 40% { scale: 0.98 0.93; } }
+
+/* 작은 판사봉: 손잡이 끝을 축으로 들려 있다가 내려친다 */
+.mallet { position: relative; flex: none; width: 66px; height: 50px; }
+.mallet i { position: absolute; left: 6px; top: 36px; width: 0; height: 0; rotate: -32deg; }
+.mallet i::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: -4px;
+  width: 54px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--paper);
+}
+.mallet i::after {
+  content: "";
+  position: absolute;
+  left: 40px;
+  top: -18px;
+  width: 20px;
+  height: 36px;
+  border-radius: 5px;
+  background: linear-gradient(
+    var(--paper) 0 16%, var(--ink) 16% 22%, var(--paper) 22% 78%, var(--ink) 78% 84%, var(--paper) 84%
+  );
+}
+.btn-gavel.is-struck .mallet i { animation: mallet-hit 0.16s linear; }
+@keyframes mallet-hit {
+  0%, 100% { rotate: -32deg; }
+  45% { rotate: 0deg; }
+}
+
+.bang {
+  position: absolute;
+  left: 50%;
+  top: -16px;
+  translate: calc(-50% + var(--bang-x, 0px)) 0;
+  rotate: var(--bang-tilt, 0deg);
+  font-size: 26px;
+  letter-spacing: 0;
+  text-shadow: 2px 2px 0 var(--stamp);
+  opacity: 0;
+  pointer-events: none;
+}
+.btn-gavel.is-struck .bang { animation: bang-pop 0.32s ease-out; }
+@keyframes bang-pop {
+  0% { opacity: 1; scale: 0.5; transform: translateY(0); }
+  40% { opacity: 1; scale: 1.2; }
+  100% { opacity: 0; scale: 1; transform: translateY(-26px); }
+}
+
+/* ───────── 6-5. 돌발 상황: 희귀 사건 ───────── */
+
+/* 수습되면 불청객은 증인석 아래로 내려간다 */
+.incident[data-kind="rare"].is-ruling .witness { translate: 0 130px; }
+
+/* 고양이: 뾰족한 두 귀와 이마의 줄무늬 */
+.witness[data-who="cat"] .witness-body {
+  --eye-top: 30px;
+  width: 92px;
+  height: 74px;
+  border-radius: 38px 38px 16px 16px;
+  background:
+    linear-gradient(var(--wood), var(--wood)) 50% 4px / 5px 13px no-repeat,
+    linear-gradient(var(--wood), var(--wood)) calc(50% - 10px) 5px / 5px 9px no-repeat,
+    linear-gradient(var(--wood), var(--wood)) calc(50% + 10px) 5px / 5px 9px no-repeat,
+    var(--paper);
+}
+.witness[data-who="cat"] .witness-body::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  top: -14px;
+  height: 40px;
+  background: var(--paper);
+  clip-path: polygon(12% 0, 36% 100%, 0 100%, 12% 0, 88% 0, 100% 100%, 64% 100%, 88% 0);
+}
+.witness[data-who="cat"] .witness-body::after { width: 10px; height: 7px; margin-left: -5px; }
+
+/* 택배 기사: 빨간 모자를 쓰고 상자를 들고 왔다 */
+.witness[data-who="courier"] .witness-body {
+  --eye-top: 34px;
+  width: 78px;
+  height: 96px;
+  border-radius: 34px 34px 6px 6px;
+  background:
+    linear-gradient(var(--paper), var(--paper)) 50% 100% / 10px 30px no-repeat,
+    linear-gradient(var(--wood), var(--wood)) 50% 100% / 64px 30px no-repeat,
+    var(--paper);
+}
+.witness[data-who="courier"] .witness-body::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  right: -20px;
+  top: -6px;
+  height: 30px;
+  background: var(--stamp);
+  clip-path: polygon(0 100%, 0 45%, 10% 12%, 30% 0, 55% 0, 72% 18%, 80% 62%, 100% 72%, 100% 100%);
+}
+
+/* 정전: 화면이 먹색으로 어두워지고 눈만 보인다. 수습되면 다시 밝아진다 */
+.witness[data-who="blackout"] .witness-body { --face: var(--paper); --eye-top: 30px; width: 90px; height: 80px; }
+.witness[data-who="blackout"] .witness-body::after { display: none; }
+.incident[data-event="blackout"]:not(.is-ruling) { background-color: var(--ink); }
+.incident[data-event="blackout"]:not(.is-ruling) :is(.incident-tape, .witness-stand) { opacity: 0.14; }
+.incident[data-event="blackout"] .incident-quote {
+  border: 2px dashed var(--paper-soft);
+  background: transparent;
+  box-shadow: none;
+  color: var(--paper);
+}
+.incident[data-event="blackout"] .incident-quote::after { display: none; }
+.incident[data-event="blackout"] .btn-settle { box-shadow: 0 0 28px rgba(200, 55, 45, 0.9); }
 
 /* 움직임 줄이기 설정이면 연출을 생략한다 */
 @media (prefers-reduced-motion: reduce) {

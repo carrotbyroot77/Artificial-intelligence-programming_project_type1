@@ -5,25 +5,30 @@ import {
   VERDICTS,
   WITNESSES,
   INCIDENT_OUTCOMES,
+  UPROAR_TAPS,
   judge,
   reasonFor,
   pickClosing,
   pickPlea,
+  pickIncidentKind,
   pickTestimony,
   ruleObjection,
   incidentNote,
+  settleUproar,
+  pickRareEvent,
   convertFood,
 } from './judge.js';
 import { addCase, listCases, clearCases, summarize } from './storage.js';
 
 const REACTION_MS = 1100; // 방청석 반응이 떠 있는 시간
-// 6-5. 돌발 상황(증인 출석)
+// 6-5. 돌발 상황(증인 출석 · 방청석 소란 · 희귀 사건)
 const INCIDENT_CHANCE = 0.7; // 재판 10번 중 7번꼴로 일어난다
-const INCIDENT_INTRO_MS = 900; // "잠깐! 증인이 출석했습니다"
+const INCIDENT_INTRO_MS = 900; // "잠깐!"과 사건 제목
 const INCIDENT_CHOICE_MS = 5000; // 피고가 대응할 수 있는 시간
-const INCIDENT_GUARD_MS = 350; // 증언이 뜨자마자 눌린 손가락은 대응으로 치지 않는다
+const INCIDENT_GUARD_MS = 350; // 무대가 뜨자마자 눌린 손가락은 대응으로 치지 않는다
 const OBJECTION_MS = 620; // "이의 있음!" 도장이 찍히는 시간
 const INCIDENT_RULING_MS = 1900; // 재판부의 정리가 떠 있는 시간
+const UPROAR_GUARD_MS = 700; // 연타하던 손가락이 재판부의 정리를 곧바로 넘기지 않게 막는 시간
 const INCIDENT_OUT_MS = 200; // 막이 걷히는 시간
 const PLEA_MS = 2600; // 물건의 최후 변론이 떠 있는 시간
 const SKIP_GUARD_MS = 250; // 연달아 누른 손가락이 연출을 곧바로 넘기지 않게 막는 시간
@@ -103,6 +108,13 @@ const el = {
 
   incident: $('#incident'),
   incidentTape: $('#incident-tape'),
+  incidentTitle: $('#incident-title'),
+  incidentStage: $('#incident-stage'),
+  uproar: $('#uproar'),
+  uproarGauge: $('#uproar-gauge'),
+  gavel: $('#btn-gavel'),
+  bang: $('#uproar-bang'),
+  settle: $('#btn-settle'),
   incidentQuote: $('#incident-quote'),
   incidentQuoteText: $('#incident-quote-text'),
   witness: $('#witness'),
@@ -127,7 +139,9 @@ const state = {
   priceBadChar: false,
   // asking(답을 기다림) → reacting(방청석 반응) → 가끔 incident(돌발 상황) → sentencing(변론·선고)
   phase: 'asking',
-  incident: null, // 이번 재판의 돌발 상황. 없으면 null, 있으면 { step, done, witness, note }
+  // 이번 재판의 돌발 상황. 없으면 null, 있으면 { step, kind, done, note }에 종류별 값이 붙는다
+  // (증인 출석: witness / 방청석 소란: taps, openedAt / 희귀 사건: event)
+  incident: null,
   reactionTimer: null,
   incidentTimer: null,
   pleaTimer: null,
@@ -345,28 +359,65 @@ function goBack() {
   renderQuestion();
 }
 
-/* ───────── 6-5. 돌발 상황: 증인 출석 ───────── */
+/* ───────── 6-5. 돌발 상황: 증인 출석 · 방청석 소란 · 희귀 사건 ───────── */
 
-// 재판을 시작할 때 일어날지와 어느 질문 뒤에 일어날지를 정한다. 판결에는 영향을 주지 않는다.
+// 재판을 시작할 때 일어날지, 어느 질문 뒤에 일어날지, 어떤 종류일지를 정한다. 판결에는 영향을 주지 않는다.
 function planIncident(random = Math.random) {
   if (random() >= INCIDENT_CHANCE) return null;
-  return { step: Math.floor(random() * QUESTIONS.length), done: false, witness: '', note: '' };
+  const step = Math.floor(random() * QUESTIONS.length);
+  return { step, kind: pickIncidentKind(random), done: false, note: '' };
 }
 
 const incidentDue = () =>
   state.incident !== null && !state.incident.done && state.incident.step === state.step;
 
-// "잠깐! 증인이 출석했습니다"
-function startIncident() {
-  const witness = WITNESSES[QUESTIONS[state.step].key];
-  state.phase = 'incident';
-  state.incident.done = true; // [이전]으로 돌아가 다시 답해도 또 일어나지 않는다
-  state.incident.witness = witness.name;
+// 지금 그 종류의 돌발 상황에서 피고의 대응을 기다리는 중인가
+const isActing = (kind) =>
+  state.phase === 'incident' &&
+  state.incident.kind === kind &&
+  el.incident.classList.contains('is-acting');
 
-  el.witness.dataset.who = witness.id;
-  el.witnessName.textContent = `증인 · ${witness.name}`;
-  el.incidentQuoteText.textContent = `"${pickTestimony(QUESTIONS[state.step].key)}"`;
+// "잠깐!"과 사건 제목. 그동안 종류에 맞는 무대를 차려 둔다.
+function startIncident() {
+  const incident = state.incident;
+  const { kind } = incident;
+  state.phase = 'incident';
+  incident.done = true; // [이전]으로 돌아가 다시 답해도 또 일어나지 않는다
+
+  let title;
+  let tape = '돌발 상황';
+  delete el.incident.dataset.event;
+  if (kind === 'witness') {
+    const { key } = QUESTIONS[state.step];
+    const witness = WITNESSES[key];
+    incident.witness = witness.name;
+    title = '증인이 출석했습니다';
+    setStage(witness.id, `증인 · ${witness.name}`, `"${pickTestimony(key)}"`);
+  } else if (kind === 'uproar') {
+    incident.taps = 0;
+    title = '방청석이 소란스럽습니다';
+    renderUproar();
+  } else {
+    const event = pickRareEvent();
+    incident.event = event;
+    title = event.title;
+    tape = '희귀 사건';
+    el.incident.dataset.event = event.id;
+    el.settle.textContent = event.action;
+    setStage(event.id, event.tag, event.line);
+  }
+
+  el.incidentTitle.textContent = title;
+  // 띠: 넓은 화면에서도 끊기지 않게 넉넉히 이어 붙인다(짝수 번이라야 매끄럽게 돈다).
+  el.incidentTape.textContent = `${tape} · `.repeat(40);
+  el.incidentStage.hidden = kind === 'uproar';
+  el.uproar.hidden = kind !== 'uproar';
+  el.object.hidden = kind !== 'witness';
+  el.admit.hidden = kind !== 'witness';
+  el.gavel.hidden = kind !== 'uproar';
+  el.settle.hidden = kind !== 'rare';
   el.incidentRulingText.textContent = '';
+  el.incident.dataset.kind = kind;
   delete el.incident.dataset.outcome;
   el.incident.style.setProperty('--choice-ms', `${INCIDENT_CHOICE_MS}ms`); // 남은 시간 막대와 맞춘다
   el.incident.className = 'incident is-intro';
@@ -374,7 +425,14 @@ function startIncident() {
   screens.exam.inert = true; // 막 뒤의 심문 화면은 잠시 건드릴 수 없다
 
   buzz(60);
-  state.incidentTimer = window.setTimeout(openTestimony, INCIDENT_INTRO_MS);
+  state.incidentTimer = window.setTimeout(openResponse, INCIDENT_INTRO_MS);
+}
+
+// 증인석(희귀 사건에서는 불청객)과 말풍선
+function setStage(who, tag, line) {
+  el.witness.dataset.who = who;
+  el.witnessName.textContent = tag;
+  el.incidentQuoteText.textContent = line;
 }
 
 // 진동을 지원하는 휴대폰만 짧게 떤다. 화면을 한 번도 누르지 않았으면 브라우저가 막으므로 건너뛴다.
@@ -384,45 +442,103 @@ function buzz(pattern) {
   navigator.vibrate(pattern);
 }
 
-// 증인의 폭로와 피고의 대응 버튼
-function openTestimony() {
-  el.incident.classList.replace('is-intro', 'is-testimony');
-  el.incidentQuote.focus({ preventScroll: true });
-  state.skipAt = performance.now() + INCIDENT_GUARD_MS;
+// 무대가 열리고 피고의 대응을 기다린다.
+function openResponse() {
+  const incident = state.incident;
+  el.incident.classList.replace('is-intro', 'is-acting');
+  (incident.kind === 'uproar' ? el.gavel : el.incidentQuote).focus({ preventScroll: true });
+  incident.openedAt = performance.now();
+  state.skipAt = incident.openedAt + INCIDENT_GUARD_MS;
   // 움직임 줄이기 설정이면 남은 시간 막대가 보이지 않으므로 시간제한을 두지 않는다.
-  state.incidentTimer = reducedMotion.matches
-    ? null
-    : window.setTimeout(() => respond('silent'), INCIDENT_CHOICE_MS);
+  state.incidentTimer = reducedMotion.matches ? null : window.setTimeout(timeUp, INCIDENT_CHOICE_MS);
 }
 
-// 피고의 대응: object(이의) / admit(인정) / silent(시간 초과)
+function timeUp() {
+  const { kind } = state.incident;
+  if (kind === 'witness') respond('silent');
+  else if (kind === 'uproar') endUproar();
+  else settle('missed');
+}
+
+// 증인 출석. 피고의 대응: object(이의) / admit(인정) / silent(시간 초과)
 function respond(action) {
-  if (state.phase !== 'incident' || !el.incident.classList.contains('is-testimony')) return;
+  if (!isActing('witness')) return;
   if (action !== 'silent' && performance.now() < state.skipAt) return;
   window.clearTimeout(state.incidentTimer);
 
   if (action === 'object') {
     // 증언 위에 "이의 있음!" 도장이 찍히고 화면이 흔들린다. 받아들여질지는 재판부 마음이다.
     const outcome = ruleObjection();
-    el.incident.classList.replace('is-testimony', 'is-objecting');
+    el.incident.classList.replace('is-acting', 'is-objecting');
     el.incident.classList.add('has-objection');
     buzz([40, 30, 90]);
-    state.incidentTimer = window.setTimeout(() => showRuling(outcome), OBJECTION_MS);
+    state.incidentTimer = window.setTimeout(() => ruleWitness(outcome), OBJECTION_MS);
   } else {
-    showRuling(action === 'admit' ? 'admitted' : 'silent');
+    ruleWitness(action === 'admit' ? 'admitted' : 'silent');
   }
 }
 
-// 재판부의 정리 한 줄. 버튼이 있던 자리에 뜬다.
-function showRuling(outcome) {
-  state.incident.note = incidentNote(state.incident.witness, outcome);
+function ruleWitness(outcome) {
+  showRuling(outcome, {
+    ruling: INCIDENT_OUTCOMES[outcome].ruling,
+    note: incidentNote(state.incident.witness, outcome),
+  });
+}
+
+// 방청석 소란. 판사봉을 한 번 두드린다.
+function strike() {
+  if (!isActing('uproar') || performance.now() < state.skipAt) return;
+  const incident = state.incident;
+  incident.taps += 1;
+  renderUproar();
+
+  // "탕!"은 두드릴 때마다 자리와 기울기를 조금씩 바꿔 튄다.
+  el.bang.style.setProperty('--bang-x', `${Math.round(Math.random() * 70 - 35)}px`);
+  el.bang.style.setProperty('--bang-tilt', `${Math.round(Math.random() * 28 - 14)}deg`);
+  replay(el.gavel, 'is-struck');
+  replay(el.uproar, 'is-hit');
+  buzz(18);
+
+  if (incident.taps >= UPROAR_TAPS) endUproar();
+}
+
+// 정숙 게이지와 방청석의 시끄러운 정도(--noise: 1이면 한창, 0이면 조용)
+function renderUproar() {
+  const { taps } = state.incident;
+  const calm = Math.min(taps / UPROAR_TAPS, 1);
+  el.incident.style.setProperty('--calm', calm);
+  el.incident.style.setProperty('--noise', 1 - calm);
+  el.uproarGauge.setAttribute('aria-valuenow', taps);
+}
+
+// 게이지가 가득 찼거나 시간이 다 됐다.
+function endUproar() {
+  if (!isActing('uproar')) return;
+  window.clearTimeout(state.incidentTimer);
+  const { taps, openedAt } = state.incident;
+  const result = settleUproar(taps, performance.now() - openedAt);
+  el.incident.style.setProperty('--noise', 0); // 누가 정리했든 방청석은 조용해진다
+  showRuling(result.outcome, result, UPROAR_GUARD_MS);
+}
+
+// 희귀 사건. 버튼 하나로 수습한다: settled(피고가 누름) / missed(시간 초과)
+function settle(outcome) {
+  if (!isActing('rare')) return;
+  if (outcome === 'settled' && performance.now() < state.skipAt) return;
+  window.clearTimeout(state.incidentTimer);
+  showRuling(outcome, state.incident.event[outcome]);
+}
+
+// 재판부의 정리 한 줄. 버튼이 있던 자리에 뜬다. note는 판결문의 특기 사항이 된다.
+function showRuling(outcome, { ruling, note }, guardMs = SKIP_GUARD_MS) {
+  state.incident.note = note;
   el.incident.dataset.outcome = outcome;
-  el.incidentRulingText.textContent = INCIDENT_OUTCOMES[outcome].ruling;
-  el.incident.classList.remove('is-testimony', 'is-objecting');
+  el.incidentRulingText.textContent = ruling;
+  el.incident.classList.remove('is-acting', 'is-objecting');
   el.incident.classList.add('is-ruling');
   el.incidentRuling.focus({ preventScroll: true });
 
-  state.skipAt = performance.now() + SKIP_GUARD_MS;
+  state.skipAt = performance.now() + guardMs;
   state.incidentTimer = window.setTimeout(endIncident, INCIDENT_RULING_MS);
 }
 
@@ -653,6 +769,14 @@ el.choices.forEach((button) => {
 screens.exam.addEventListener('click', skipReaction);
 el.object.addEventListener('click', () => respond('object'));
 el.admit.addEventListener('click', () => respond('admit'));
+// 판사봉은 손가락이 닿는 순간 내려친다. 키보드로 누른 경우(detail 0)는 click으로 받는다.
+el.gavel.addEventListener('pointerdown', (event) => {
+  if (event.button === 0) strike();
+});
+el.gavel.addEventListener('click', (event) => {
+  if (event.detail === 0) strike();
+});
+el.settle.addEventListener('click', () => settle('settled'));
 el.incident.addEventListener('click', skipRuling);
 el.ceremony.addEventListener('click', skipPlea);
 document.addEventListener('keydown', (event) => {
@@ -673,6 +797,4 @@ el.archiveClear.addEventListener('click', askClear);
 el.archiveYes.addEventListener('click', confirmClear);
 el.archiveNo.addEventListener('click', cancelClear);
 
-// "돌발 상황" 띠: 넓은 화면에서도 끊기지 않게 넉넉히 이어 붙인다(짝수 번이라야 매끄럽게 돈다).
-el.incidentTape.textContent = '돌발 상황 · '.repeat(40);
 renderEntry();
