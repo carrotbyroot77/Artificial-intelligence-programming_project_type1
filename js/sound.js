@@ -17,6 +17,9 @@
 
 const MASTER = 0.7; // 전체 크기
 const MUSIC = 0.22; // 배경 음악의 크기(효과음을 1로 볼 때). 효과음을 가리지 않도록 작게 둔다
+// 누르개(buildRig의 limiter)는 작은 소리를 이만큼 키워서 내보낸다(재 본 값).
+// 배경 음악은 누르개를 거치지 않으므로, 이 값을 곱해 거칠 때와 같은 크기로 맞춘다.
+const LIMITER_GAIN = 1.74;
 const HALL_SECONDS = 1.1; // 법정의 울림이 남는 시간
 const CURVE_RATE = 500; // 잘게 끊어 치는 소리의 크기 곡선: 1초에 점 500개
 const WAKE_GRACE_MS = 250; // 깨우는 중에 부탁받은 소리를 받아 주는 시간
@@ -54,9 +57,10 @@ function hall(ctx) {
 }
 
 /**
- * 소리가 지나가는 길: dry(그대로)와 wet(울림) → 전체 크기 → 너무 큰 소리 누르기 → 스피커
- * 효과음의 길(dry · wet)과 배경 음악의 길(music.dry · music.wet)이 따로 있다.
- * 그래서 한쪽만 끌 수 있고, 끄면 그쪽의 울림까지 함께 끊긴다.
+ * 소리가 지나가는 길
+ *   효과음: dry(그대로)와 wet(법정의 울림) → 전체 크기 → 너무 큰 소리 누르기 → 스피커
+ *   배경 음악: music.dry → 스피커. 울림과 누르개를 거치지 않는다(가장 무거운 계산이라 휴대폰에서 소리가 끊긴다)
+ * 길이 따로라서 한쪽만 끌 수 있다.
  */
 export function buildRig(ctx) {
   const limiter = ctx.createDynamicsCompressor();
@@ -71,26 +75,27 @@ export function buildRig(ctx) {
   master.connect(limiter);
   limiter.connect(ctx.destination);
 
-  const room = hall(ctx);
-  const lane = (level) => {
-    const dry = ctx.createGain();
-    dry.gain.value = level;
-    const wet = ctx.createGain();
-    wet.gain.value = 0.5;
-    const reverb = ctx.createConvolver();
-    reverb.buffer = room;
-    wet.connect(reverb);
-    reverb.connect(dry);
-    dry.connect(master);
-    return { ctx, dry, wet };
-  };
-  return { ...lane(1), music: lane(MUSIC) };
+  const dry = ctx.createGain();
+  const wet = ctx.createGain();
+  wet.gain.value = 0.5;
+  const reverb = ctx.createConvolver();
+  reverb.buffer = hall(ctx);
+  wet.connect(reverb);
+  reverb.connect(dry);
+  dry.connect(master);
+
+  const music = ctx.createGain();
+  music.gain.value = MUSIC * MASTER * LIMITER_GAIN;
+  music.connect(ctx.destination);
+
+  // tracks: 미리 만들어 둔 배경 음악의 판(아래 tracksOf)
+  return { ctx, dry, wet, music: { ctx, dry: music }, tracks: new Map() };
 }
 
-// 소리를 길에 올린다. wet만큼은 울림으로도 보낸다.
+// 소리를 길에 올린다. wet만큼은 울림으로도 보낸다(울림이 없는 길에서는 보내지 않는다).
 function send(rig, node, wet = 0) {
   node.connect(rig.dry);
-  if (wet > 0) {
+  if (wet > 0 && rig.wet) {
     const amount = rig.ctx.createGain();
     amount.gain.value = wet;
     node.connect(amount);
@@ -195,22 +200,26 @@ function crackle(rig, t, { seconds, hits, peak, filters, wet = 0, sharp = 0.014 
 function branch(rig) {
   const { ctx } = rig;
   const dry = ctx.createGain();
-  const wet = ctx.createGain();
   dry.connect(rig.dry);
-  wet.connect(rig.wet);
+  // 울림이 없는 길(배경 음악)에서는 wet이 없다.
+  const wet = rig.wet ? ctx.createGain() : null;
+  wet?.connect(rig.wet);
+  const nodes = wet ? [dry, wet] : [dry];
   return {
     ctx,
     dry,
     wet,
     stop(fade = 0.06) {
       const now = ctx.currentTime;
-      for (const gain of [dry.gain, wet.gain]) {
+      for (const { gain } of nodes) {
+        // 크기를 바꾸던 중이었으면 지금 크기에서부터 줄인다(걸어 둔 것만 지우면 크기가 툭 떨어져 "딱" 소리가 난다).
+        const held = gain.value;
         gain.cancelScheduledValues(now);
+        gain.setValueAtTime(held, now);
         gain.setTargetAtTime(0, now, fade / 3);
       }
       globalThis.setTimeout(() => {
-        dry.disconnect();
-        wet.disconnect();
+        for (const node of nodes) node.disconnect();
       }, (fade + 0.4) * 1000);
     },
   };
@@ -565,6 +574,13 @@ export const VOICES = {
 /* ───────── 배경 음악 ───────── */
 
 // 곡풍은 둘이다(PLAN.md 6-6). calm: 잔잔하게 깔리는 곡 / tense: 법정 추리극처럼 몰아붙이는 곡
+//
+// 휴대폰에서 끊기지 않게 만든다. 소리를 그 자리에서 계산하는 양이 많으면 휴대폰이 따라가지 못해 "지지직" 하고 끊긴다.
+//   · 배경 음악은 법정의 울림과 누르개를 거치지 않는다(buildRig). 울림이 가장 무거운 계산이다
+//   · 길게 이어지거나 자주 치는 소리는 한 바퀴를 미리 만들어 둔 판으로 되풀이해 튼다(bakeCalm · bakeTense):
+//     잔잔한 곡의 화음과 낮은 음, 긴박한 곡의 반주와 가락
+//   · 드문드문 치는 소리(잔잔한 곡의 건반, 긴박한 곡의 낮은 북)만 그 자리에서 낸다
+// 판을 만들 수 없는 기기에서는 예전처럼 모든 소리를 그 자리에서 낸다.
 const BAR_STEPS = 8; // 한 마디는 여덟 칸(반 박 여덟 개)
 const AHEAD = 0.4; // 이만큼 앞의 음까지 미리 걸어 둔다(초)
 
@@ -579,6 +595,7 @@ function pitch(name) {
 /* 잔잔한 곡: 박자를 치는 악기 없이, 천천히 차오르는 화음 위에 부드러운 건반이 드문드문 얹힌다. */
 
 const CALM_STEP = 0.4; // 한 칸(반 박)의 길이(초). 1분에 75박
+const CALM_BAR = CALM_STEP * BAR_STEPS; // 한 마디의 길이(초)
 // 건반의 가락이 쓰는 음. 다섯 음(파 솔 라 도 레)뿐이라 아래 악보의 어느 화음 위에서도 부딪치지 않는다.
 const SCALE = ['A4', 'C5', 'D5', 'F5', 'G5', 'A5', 'C6', 'D6'];
 // 마디의 칸마다 건반이 음을 칠 확률. 첫 박과 셋째 박에 주로 치고 나머지는 가끔만 친다.
@@ -615,7 +632,7 @@ const CALM = {
 // 살짝 어긋난 물결 둘을 겹쳐 따뜻하게 하고, 높은 쪽을 깎아 둥글게 한다.
 // 한 옥타브 위를 조금 얹는다(휴대폰의 작은 스피커는 낮은 음을 잘 내지 못한다).
 function pad(rig, t, freq, seconds) {
-  tone(rig, t, { from: freq * 2, peak: 0.007, attack: 0.8, hold: seconds - 0.8, decay: 2, wet: 0.5 });
+  tone(rig, t, { from: freq * 2, peak: 0.007, attack: 0.8, hold: seconds - 0.8, decay: 2 });
   for (const detune of [-5, 5]) {
     tone(rig, t, {
       type: 'triangle',
@@ -626,16 +643,15 @@ function pad(rig, t, freq, seconds) {
       hold: seconds - 0.8,
       decay: 2,
       filter: { type: 'lowpass', from: 1400 },
-      wet: 0.5,
     });
   }
 }
 
 // 부드러운 건반: 둥글게 시작해 길게 울리다 사라진다(나무 건반보다 훨씬 무르게 친다).
 function keys(rig, t, freq, peak) {
-  tone(rig, t, { from: freq, peak, attack: 0.014, decay: 2, wet: 0.5 });
-  tone(rig, t, { from: freq * 2, peak: peak * 0.16, attack: 0.014, decay: 1, wet: 0.5 });
-  tone(rig, t, { from: freq * 3, peak: peak * 0.04, attack: 0.012, decay: 0.5, wet: 0.5 });
+  tone(rig, t, { from: freq, peak, attack: 0.014, decay: 2 });
+  tone(rig, t, { from: freq * 2, peak: peak * 0.16, attack: 0.014, decay: 1 });
+  tone(rig, t, { from: freq * 3, peak: peak * 0.04, attack: 0.012, decay: 0.5 });
 }
 
 // 아래에 깔리는 낮은 음. 한 옥타브 위를 조금 얹어 작은 스피커에서도 느껴지게 한다.
@@ -644,10 +660,16 @@ function hum(rig, t, freq, seconds) {
   tone(rig, t, { from: freq * 2, peak: 0.018, attack: 0.1, hold: seconds * 0.4, decay: seconds * 0.6 });
 }
 
-// 잔잔한 곡의 연주자. 화음은 악보대로 되풀이되고, 건반의 가락은 그때그때 지어낸다.
-function drift(scene) {
+// 깔리는 소리(낮은 음과 화음) 한 마디를 t에 올린다. bar: 악보의 한 줄
+function layBar(rig, t, [low, chord]) {
+  hum(rig, t, pitch(low), CALM_BAR);
+  for (const name of chord.split(' ')) pad(rig, t, pitch(name), CALM_BAR);
+}
+
+// 잔잔한 곡의 연주자. 건반의 가락을 그때그때 지어내 친다.
+// laying이 참이면 깔리는 소리도 그 자리에서 낸다(미리 그려 둔 것을 틀 수 없을 때만 쓴다).
+function drift(scene, laying) {
   const song = CALM[scene];
-  const seconds = CALM_STEP * BAR_STEPS;
   let at = 3; // 건반이 방금 친 음(SCALE의 몇 번째인가). 가운데에서 시작한다
   let resting = false; // 이 마디는 건반이 쉰다
 
@@ -663,17 +685,61 @@ function drift(scene) {
   return (rig, index, t) => {
     const step = index % BAR_STEPS;
     const count = Math.floor(index / BAR_STEPS);
-    const [low, chord, home] = song[count % song.length];
+    const bar = song[count % song.length];
     if (step === 0) {
-      hum(rig, t, pitch(low), seconds);
-      for (const name of chord.split(' ')) pad(rig, t, pitch(name), seconds);
+      if (laying) layBar(rig, t, bar);
       // 첫 마디는 화음만 깔아 조용히 들어오고, 그 뒤로도 가끔 한 마디씩 쉬어 간다.
       resting = count === 0 || Math.random() < REST_CHANCE;
     }
     if (resting || Math.random() >= CHANCE[step]) return;
     // 사람이 치는 것처럼 때와 세기가 조금씩 다르다. 첫 박에는 그 화음에 들어 있는 음에 내려앉는다.
-    keys(rig, t + Math.random() * 0.015, move(step === 0 ? home : null), 0.085 * (0.7 + Math.random() * 0.3));
+    keys(rig, t + Math.random() * 0.015, move(step === 0 ? bar[2] : null), 0.085 * (0.7 + Math.random() * 0.3));
   };
+}
+
+/* 잔잔한 곡의 깔리는 소리(낮은 음과 화음)를 미리 만들어 두기 */
+
+// 미리 그릴 때의 촘촘함(1초에 점 몇 개). 깔리는 소리에는 높은 소리가 없어 이만큼이면 충분하고, 촘촘함이 낮을수록 빨리 그린다.
+const CALM_RATE = 24000;
+const CALM_NOTE_SECONDS = 5.3; // 음 하나를 그려 두는 길이(초): 화음의 음이 차올랐다 다 사라질 때까지(0.8 + 2.4 + 2초)
+const BED_FADE = 1.2; // 깔리는 소리를 틀기 시작할 때 서서히 키우는 시간(초)
+
+// 악보의 한 줄에 나오는 깔리는 소리의 이름들: 'hum:F2' · 'pad:A3' ...
+const barNotes = ([low, chord]) => [`hum:${low}`, ...chord.split(' ').map((name) => `pad:${name}`)];
+
+// 장면마다 한 바퀴씩 만든다: 장면 → 되풀이해 틀 판. 만들 수 없는 기기에서는 null
+// 같은 음은 곡 어디에서나 같은 소리다. 그래서 곡을 통째로 그리지 않고 음을 하나씩만 그려 두었다가 악보대로 겹쳐 얹는다.
+// 통째로 그리는 것보다 훨씬 빨리 끝난다.
+async function bakeCalm(ctx) {
+  // 낮은 촘촘함으로 그릴 수 없는 기기에서는 소리 장치와 같은 촘촘함으로 그린다.
+  for (const rate of [CALM_RATE, ctx.sampleRate]) {
+    try {
+      const names = [...new Set(Object.values(CALM).flat().flatMap(barNotes))];
+      const bank = await drawBank(
+        rate,
+        CALM_NOTE_SECONDS,
+        names.map((name) => {
+          const [kind, note] = name.split(':');
+          return [name, (rig) => (kind === 'pad' ? pad : hum)(rig, 0, pitch(note), CALM_BAR)];
+        }),
+      );
+      const tracks = new Map();
+      for (const [scene, song] of Object.entries(CALM)) {
+        const bed = ctx.createBuffer(1, Math.round(song.length * CALM_BAR * rate), rate);
+        const data = bed.getChannelData(0);
+        song.forEach((bar, count) => {
+          const start = Math.round(count * CALM_BAR * rate);
+          for (const name of barNotes(bar)) stamp(data, bank.get(name), start);
+        });
+        tracks.set(scene, bed);
+        await breath();
+      }
+      return tracks;
+    } catch {
+      // 다음 촘촘함으로 다시 그려 본다
+    }
+  }
+  return null;
 }
 
 /* 긴박한 곡: 법정 추리극처럼 몰아붙인다. 라단조, 열여섯 마디. */
@@ -786,9 +852,9 @@ function pluck(rig, t, freq, peak) {
 const TENSE_PLAYERS = {
   bass: (rig, t, token, force) => pluck(rig, t, pitch(token), 0.2 * force),
   stab: (rig, t, token, force) => {
-    for (const name of token.split('+')) bar(rig, t, pitch(name), { peak: 0.06 * force, decay: 0.22, wet: 0.2 });
+    for (const name of token.split('+')) bar(rig, t, pitch(name), { peak: 0.06 * force, decay: 0.22 });
   },
-  lead: (rig, t, token, force) => bar(rig, t, pitch(token), { peak: 0.17 * force, decay: 0.45, wet: 0.3 }),
+  lead: (rig, t, token, force) => bar(rig, t, pitch(token), { peak: 0.17 * force, decay: 0.45 }),
   beat: (rig, t, token, force) => knock(rig, t, { pitch: 1700, power: 0.07 * force, ring: 0.3, wet: 0 }),
   drum: (rig, t, token, force) => drum(rig, t, pitch(token), 0.55 * force),
 };
@@ -810,44 +876,247 @@ function march(scene) {
   };
 }
 
+/* 긴박한 곡의 반주와 가락을 미리 만들어 두기 */
+
+const TENSE_SOUND_SECONDS = 0.55; // 소리 하나를 그려 두는 길이(초): 가장 긴 소리(가락의 나무 건반)가 사라질 때까지
+const BEAT_TAKES = 3; // 째깍 소리는 칠 때마다 조금씩 달라야 한다. 몇 가지를 그려 두고 돌려 쓴다
+// 미리 만들어 두는 판과 거기에 들어가는 악기. 낮은 북은 드물게 치므로 그 자리에서 친다.
+const TENSE_TRACKS = { backing: ['bass', 'stab', 'beat'], lead: ['lead'] };
+// 장면마다 트는 판. 심문이 아닌 화면에서는 가락을 빼고 반주만 튼다.
+const TENSE_STEMS = { lobby: ['backing'], exam: ['backing', 'lead'] };
+
+// 판마다 한 바퀴씩 만든다: 판 이름 → 되풀이해 틀 판. 만들 수 없는 기기에서는 null
+// 악보에 나오는 소리(악기와 음의 짝)를 하나씩만 그려 두었다가 악보대로 겹쳐 얹는다.
+// 박자와 세기는 얹을 때 조금씩 흔든다(사람이 치는 것처럼).
+async function bakeTense(ctx) {
+  try {
+    const rate = ctx.sampleRate;
+    const sounds = [];
+    for (const part of Object.values(TENSE_TRACKS).flat()) {
+      for (const token of new Set(TENSE_SCORE[part].filter((name) => name !== null))) {
+        for (let take = 0; take < (part === 'beat' ? BEAT_TAKES : 1); take += 1) {
+          sounds.push([`${part}:${token}:${take}`, (rig) => TENSE_PLAYERS[part](rig, 0, token, 1)]);
+        }
+      }
+    }
+    const bank = await drawBank(rate, TENSE_SOUND_SECONDS, sounds);
+    const frames = Math.round(TENSE_STEPS * TENSE_STEP * rate);
+    const tracks = new Map();
+    for (const [name, parts] of Object.entries(TENSE_TRACKS)) {
+      const track = ctx.createBuffer(1, frames, rate);
+      const data = track.getChannelData(0);
+      for (let step = 0; step < TENSE_STEPS; step += 1) {
+        for (const part of parts) {
+          const token = TENSE_SCORE[part][step];
+          if (token === null) continue;
+          const take = part === 'beat' ? Math.floor(Math.random() * BEAT_TAKES) : 0;
+          const start = Math.round((step * TENSE_STEP + Math.random() * 0.006) * rate) % frames;
+          stamp(data, bank.get(`${part}:${token}:${take}`), start, 0.86 + Math.random() * 0.14);
+        }
+      }
+      tracks.set(name, track);
+      await breath();
+    }
+    return tracks;
+  } catch {
+    return null;
+  }
+}
+
+// 미리 만들어 둔 판 위에서 긴박한 곡을 이끈다.
+// 낮은 북은 그 자리에서 치고(심문에서만), 세 번에 한 번은 앞의 네 마디에서 가락을 쉬게 한다.
+function cue(scene) {
+  const drums = TENSE_PARTS[scene].includes('drum');
+  return (rig, index, t, gains) => {
+    const step = index % TENSE_STEPS;
+    const token = drums ? TENSE_SCORE.drum[step] : null;
+    if (token !== null) TENSE_PLAYERS.drum(rig, t + Math.random() * 0.006, token, 0.86 + Math.random() * 0.14);
+    const lead = gains?.get('lead');
+    if (lead && step === 0 && Math.floor(index / TENSE_STEPS) % 3 === 2) {
+      // 바퀴가 바뀌는 때에는 울리는 가락이 없어서, 크기를 바로 바꿔도 소리가 튀지 않는다.
+      lead.gain.setValueAtTime(0, t);
+      lead.gain.setValueAtTime(1, t + 4 * BAR_STEPS * TENSE_STEP - 0.01);
+    }
+  };
+}
+
+/* ───────── 미리 만들어 두기와 악단 ───────── */
+
+// 한 번에 그리는 소리의 수. 소리마다 줄(채널)을 하나씩 주어 한꺼번에 그리는데, 옛 기기는 열 줄까지만 그릴 수 있다.
+const BANK_LINES = 8;
+const BAKE_PATIENCE_MS = 6000; // 이만큼 기다려도 판을 다 만들지 못하면 그 자리에서 낸다
+
+// 화면이 숨을 쉬게 잠깐 쉰다(판을 만드는 계산이 화면을 붙잡지 않게).
+const breath = () =>
+  new Promise((resolve) => {
+    globalThis.setTimeout(resolve, 0);
+  });
+
+// 소리 여러 개를 한 번씩 그린다: 이름 → 그 소리
+// sounds: [이름, write(길)]의 목록. write는 시각 0에 소리를 올린다 / seconds: 가장 긴 소리의 길이
+async function drawBank(rate, seconds, sounds) {
+  const Offline = globalThis.OfflineAudioContext ?? globalThis.webkitOfflineAudioContext;
+  const bank = new Map();
+  for (let first = 0; first < sounds.length; first += BANK_LINES) {
+    const group = sounds.slice(first, first + BANK_LINES);
+    const ctx = new Offline(group.length, Math.ceil(seconds * rate), rate);
+    const merger = ctx.createChannelMerger(group.length);
+    merger.connect(ctx.destination);
+    group.forEach(([, write], line) => {
+      const out = ctx.createGain();
+      out.connect(merger, 0, line);
+      write({ ctx, dry: out });
+    });
+    const drawn = await new Promise((resolve, reject) => {
+      ctx.oncomplete = (event) => resolve(event.renderedBuffer);
+      const rendering = ctx.startRendering(); // 옛 사파리는 약속을 돌려주지 않고 oncomplete만 부른다
+      if (rendering && typeof rendering.then === 'function') rendering.then(resolve, reject);
+    });
+    group.forEach(([name], line) => {
+      // 소리가 끝난 뒤의 빈 꼬리는 잘라 낸다(겹쳐 얹을 때 헛일을 하지 않게).
+      const data = drawn.getChannelData(line);
+      let end = data.length;
+      while (end > 0 && data[end - 1] === 0) end -= 1;
+      bank.set(name, data.subarray(0, end));
+    });
+  }
+  return bank;
+}
+
+// 소리 하나를 판의 start 자리에 level 크기로 겹쳐 얹는다. 판의 끝을 넘어가는 꼬리는 앞머리로 돌려 얹는다.
+// 그래야 판을 되풀이해 틀 때 이음매에서 소리가 끊기지 않는다.
+function stamp(data, sound, start, level = 1) {
+  const head = Math.min(sound.length, data.length - start);
+  for (let i = 0; i < head; i += 1) data[start + i] += sound[i] * level;
+  for (let i = head; i < sound.length; i += 1) data[i - head] += sound[i] * level;
+}
+
+/**
+ * 곡풍마다 정해 둔 것
+ * step: 한 칸의 길이(초) / level: 이 곡의 크기 / fade: 판을 틀기 시작할 때 서서히 키우는 시간(초)
+ * bake(소리 장치): 판을 미리 만든다(이름 → 판, 못 만들면 null) / stems(장면): 그 장면에서 트는 판의 이름들
+ * over(장면): 판 위에서 그 자리에서 내는 소리의 연주자 / live(장면): 판 없이 모든 소리를 그 자리에서 내는 연주자
+ * 연주자는 (길, 칸 번호, 시각, 판마다의 크기 손잡이)를 받아 그 칸을 연주한다.
+ */
+const STYLES = {
+  calm: {
+    step: CALM_STEP,
+    level: 1,
+    // 판의 앞머리에는 마지막 화음이 사라지는 꼬리가 얹혀 있다. 처음 틀 때 그것이 도드라지지 않게 서서히 키운다.
+    fade: BED_FADE,
+    bake: bakeCalm,
+    stems: (scene) => [scene],
+    over: (scene) => drift(scene, false),
+    live: (scene) => drift(scene, true),
+  },
+  tense: {
+    step: TENSE_STEP,
+    level: TENSE_LEVEL,
+    fade: 0, // 짧은 소리뿐이라 앞머리에 얹힌 꼬리가 들리지 않는다
+    bake: bakeTense,
+    stems: (scene) => TENSE_STEMS[scene],
+    over: cue,
+    live: march,
+  },
+};
+
 /** 악보 모음(확인용으로도 쓴다) */
 export const SONGS = { calm: CALM, tense: TENSE };
 
 /**
- * 곡풍(style)과 장면(scene)에 맞는 연주자: { step, level, play }
- * step: 한 칸의 길이(초) / level: 이 곡의 크기 / play(rig, index, t): 곡의 index번째 칸을 시각 t에 연주한다
+ * 곡풍(style)과 장면(scene)에 맞는 연주자: { step, level, stems, play }
+ * baked가 참이면 미리 만들어 둔 판(stems) 위에서 연주하는 연주자, 아니면 모든 소리를 그 자리에서 내는 연주자
  */
-export function player(style, scene) {
-  return style === 'tense'
-    ? { step: TENSE_STEP, level: TENSE_LEVEL, play: march(scene) }
-    : { step: CALM_STEP, level: 1, play: drift(scene) };
+export function player(style, scene, baked = false) {
+  const { step, level, stems, over, live } = STYLES[style];
+  return { step, level, stems: stems(scene), play: (baked ? over : live)(scene) };
 }
 
-// 악단: 곡 하나를 멈출 때까지 되풀이해 연주한다. 조금 앞의 음까지만 미리 걸어 두고 자주 들여다본다.
-function startBand(lane, style, scene, wait) {
-  const voice = branch(lane);
+/** 곡풍의 판을 미리 만든다(확인용으로도 쓴다): 이름 → 판. 만들 수 없으면 null */
+export function bakeTracks(ctx, style) {
+  return STYLES[style].bake(ctx);
+}
+
+// 만들어 둔 판을 찾는다. 없으면 만들기 시작한다. (이름 → 판)의 약속을 돌려준다(만들 수 없으면 null의 약속).
+function tracksOf(rig, style) {
+  if (!rig.tracks.has(style)) rig.tracks.set(style, bakeTracks(rig.ctx, style).catch(() => null));
+  return rig.tracks.get(style);
+}
+
+// 악단: 곡 하나를 멈출 때까지 되풀이해 연주한다.
+// 미리 만들어 둔 판을 되풀이해 틀고, 그 자리에서 내는 소리는 조금 앞의 것까지만 미리 걸어 두며 자주 들여다본다.
+function startBand(rig, style, scene, wait) {
+  const lane = rig.music;
   const { ctx } = lane;
-  const { step, level, play } = player(style, scene);
-  voice.dry.gain.value = level;
-  voice.wet.gain.value = level;
-  let index = 0;
-  let origin = ctx.currentTime + 0.08 + wait;
-  const pump = () => {
-    if (ctx.state !== 'running') return;
-    const now = ctx.currentTime;
-    // 밀렸으면(화면이 가려져 한동안 들여다보지 못함) 지나간 음을 몰아 치지 않고 지금부터 잇는다.
-    if (origin + index * step < now) origin = now + 0.05 - index * step;
-    while (origin + index * step < now + AHEAD) {
-      play(voice, index, origin + index * step);
-      index += 1;
+  const voice = branch(lane);
+  const planned = ctx.currentTime + 0.08 + wait;
+  const loops = []; // 되풀이해 트는 판들
+  let timer = null;
+  let stopped = false;
+
+  // tracks: 미리 만들어 둔 판(이름 → 판). null이면 모든 소리를 그 자리에서 낸다.
+  const begin = (tracks) => {
+    if (stopped) return;
+    const baked = tracks !== null;
+    const { step, level, stems, play } = player(style, scene, baked);
+    const gains = new Map(); // 판마다의 크기 손잡이
+    let index = 0;
+    let origin = Math.max(planned, ctx.currentTime + 0.08);
+    if (baked) {
+      for (const name of stems) {
+        const source = ctx.createBufferSource();
+        const gain = ctx.createGain();
+        source.buffer = tracks.get(name);
+        source.loop = true;
+        source.connect(gain);
+        gain.connect(voice.dry);
+        source.start(origin); // 같은 순간에 시작한 판들은 길이가 같아서 끝까지 박자가 맞는다
+        loops.push(source);
+        gains.set(name, gain);
+      }
     }
+    const { fade } = STYLES[style];
+    if (baked && fade > 0) {
+      voice.dry.gain.value = 0;
+      voice.dry.gain.setValueAtTime(0, origin);
+      voice.dry.gain.linearRampToValueAtTime(level, origin + fade);
+    } else {
+      voice.dry.gain.value = level;
+    }
+    const pump = () => {
+      if (ctx.state !== 'running') return;
+      const now = ctx.currentTime;
+      // 밀렸으면(한동안 들여다보지 못함) 지나간 음을 몰아 치지 않고 지금부터 잇는다.
+      // 판을 틀고 있을 때는 박자가 판에 매여 있으므로 옮기지 않고, 지나간 칸만 건너뛴다.
+      if (!baked && origin + index * step < now) origin = now + 0.05 - index * step;
+      while (origin + index * step < now + AHEAD) {
+        const t = origin + index * step;
+        if (t >= now) play(voice, index, t, gains);
+        index += 1;
+      }
+    };
+    pump();
+    timer = globalThis.setInterval(pump, 90);
   };
-  pump();
-  const timer = globalThis.setInterval(pump, 90);
+
+  // 판을 다 만들면 시작한다. 너무 오래 걸리면 기다리지 않고 그 자리에서 낸다.
+  const patience = new Promise((resolve) => {
+    globalThis.setTimeout(resolve, BAKE_PATIENCE_MS, null);
+  });
+  Promise.race([tracksOf(rig, style), patience]).then(begin);
+
   return {
     key: `${style}:${scene}`,
     stop() {
+      stopped = true;
       globalThis.clearInterval(timer);
+      for (const source of loops) {
+        try {
+          source.stop(ctx.currentTime + 0.9);
+        } catch {
+          // 이미 멈췄다
+        }
+      }
       voice.stop(0.5);
     },
   };
@@ -872,7 +1141,7 @@ export function createSound({ enabled = true, music = 'calm' } = {}) {
     const want = playing ? `${style}:${scene}` : null;
     if ((band?.key ?? null) === want) return;
     band?.stop();
-    band = playing ? startBand(rig.music, style, scene, wait) : null;
+    band = playing ? startBand(rig, style, scene, wait) : null;
   }
 
   // 소리를 깨운다. 화면을 누른 그 순간에 불러야 브라우저가 허락한다.
