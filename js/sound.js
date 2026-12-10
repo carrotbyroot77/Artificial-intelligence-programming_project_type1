@@ -21,6 +21,7 @@ const MUSIC = 0.22; // 배경 음악의 크기(효과음을 1로 볼 때). 효�
 // 배경 음악은 누르개를 거치지 않으므로, 이 값을 곱해 거칠 때와 같은 크기로 맞춘다.
 const LIMITER_GAIN = 1.74;
 const HALL_SECONDS = 1.1; // 법정의 울림이 남는 시간
+const HALL_LEVEL = 0.5; // 울림으로 보낸 소리의 크기
 const CURVE_RATE = 500; // 잘게 끊어 치는 소리의 크기 곡선: 1초에 점 500개
 const WAKE_GRACE_MS = 250; // 깨우는 중에 부탁받은 소리를 받아 주는 시간
 
@@ -77,7 +78,7 @@ export function buildRig(ctx) {
 
   const dry = ctx.createGain();
   const wet = ctx.createGain();
-  wet.gain.value = 0.5;
+  wet.gain.value = HALL_LEVEL;
   const reverb = ctx.createConvolver();
   reverb.buffer = hall(ctx);
   wet.connect(reverb);
@@ -88,8 +89,8 @@ export function buildRig(ctx) {
   music.gain.value = MUSIC * MASTER * LIMITER_GAIN;
   music.connect(ctx.destination);
 
-  // tracks: 미리 만들어 둔 배경 음악의 판(아래 tracksOf)
-  return { ctx, dry, wet, music: { ctx, dry: music }, tracks: new Map() };
+  // tracks: 미리 만들어 둔 배경 음악의 판(아래 tracksOf) / roll: 미리 만들어 둔 북 연타(아래 prepareRoll)
+  return { ctx, dry, wet, music: { ctx, dry: music }, tracks: new Map(), roll: null };
 }
 
 // 소리를 길에 올린다. wet만큼은 울림으로도 보낸다(울림이 없는 길에서는 보내지 않는다).
@@ -261,11 +262,26 @@ function bar(rig, t, freq, { peak = 0.2, decay = 0.5, wet = 0.25 } = {}) {
 }
 
 // 낮은 북 한 번: 가죽의 울림 셋(1 : 1.5 : 2)과 채가 닿는 소리
+const DRUM_WET = 0.2; // 북의 울림을 법정의 울림으로 보내는 양
 function drum(rig, t, pitch, power) {
-  tone(rig, t, { from: pitch, peak: 0.24 * power, attack: 0.003, decay: 0.24, wet: 0.2 });
-  tone(rig, t, { from: pitch * 1.5, peak: 0.12 * power, attack: 0.002, decay: 0.16, wet: 0.2 });
-  tone(rig, t, { from: pitch * 2, peak: 0.06 * power, attack: 0.002, decay: 0.1, wet: 0.2 });
+  tone(rig, t, { from: pitch, peak: 0.24 * power, attack: 0.003, decay: 0.24, wet: DRUM_WET });
+  tone(rig, t, { from: pitch * 1.5, peak: 0.12 * power, attack: 0.002, decay: 0.16, wet: DRUM_WET });
+  tone(rig, t, { from: pitch * 2, peak: 0.06 * power, attack: 0.002, decay: 0.1, wet: DRUM_WET });
   hiss(rig, t, { peak: 0.1 * power, attack: 0.001, decay: 0.03, filter: { type: 'lowpass', from: 900 } });
+}
+
+// 북 연타의 악보: [때(초), 어느 손(0 · 1), 세기]의 목록. 두 손이 번갈아 치고, 점점 빨라지며 커진다.
+const ROLL_SECONDS = 2.6; // 최후 변론이 떠 있는 시간(js/app.js의 PLEA_MS). 이 길이의 북 연타를 미리 만들어 둔다
+const ROLL_PITCHES = [150, 138]; // 두 손의 북. 왼손 북이 조금 낮다
+function rollStrokes(seconds) {
+  const strokes = [];
+  let at = 0;
+  for (let stroke = 0; at < seconds - 0.05; stroke += 1) {
+    const along = at / seconds;
+    strokes.push([at, stroke % 2, (0.3 + 0.7 * along ** 1.5) * (0.85 + Math.random() * 0.15)]);
+    at += 1 / (9 + 9 * along); // 1초에 9번에서 18번으로
+  }
+  return strokes;
 }
 
 // 종: 맑은 음과 그 위의 배음
@@ -547,14 +563,16 @@ export const VOICES = {
   /* 아래 둘은 이어지는 소리다. 멈출 수 있는 갈래를 돌려준다. */
 
   // 최후 변론의 낮은 북 "두구두구": 두 손이 번갈아 치고, 점점 빨라지며 커진다.
-  drumroll(rig, t, { seconds = 2.6 } = {}) {
+  // 서른 번 넘게 치는 소리라 그 자리에서 내면 휴대폰에서 끊긴다. 미리 만들어 둔 것(prepareRoll)이 있으면 그것을 튼다.
+  drumroll(rig, t, { seconds = ROLL_SECONDS } = {}) {
     const voice = branch(rig);
-    let at = 0;
-    for (let stroke = 0; at < seconds - 0.05; stroke += 1) {
-      const along = at / seconds;
-      const power = (0.3 + 0.7 * along ** 1.5) * (0.85 + Math.random() * 0.15);
-      drum(voice, t + at, stroke % 2 === 0 ? 150 : 138, power); // 왼손 북이 조금 낮다
-      at += 1 / (9 + 9 * along); // 1초에 9번에서 18번으로
+    if (rig.roll?.seconds === seconds) {
+      const source = rig.ctx.createBufferSource();
+      source.buffer = rig.roll.buffer; // 울림까지 입혀 둔 소리라 울림으로는 보내지 않는다
+      source.connect(voice.dry);
+      source.start(t);
+    } else {
+      for (const [at, hand, power] of rollStrokes(seconds)) drum(voice, t + at, ROLL_PITCHES[hand], power);
     }
     return voice;
   },
@@ -952,6 +970,15 @@ const breath = () =>
     globalThis.setTimeout(resolve, 0);
   });
 
+// 미리 그리는 장치에 올려 둔 소리를 그려 낸다.
+function rendered(ctx) {
+  return new Promise((resolve, reject) => {
+    ctx.oncomplete = (event) => resolve(event.renderedBuffer);
+    const rendering = ctx.startRendering(); // 옛 사파리는 약속을 돌려주지 않고 oncomplete만 부른다
+    if (rendering && typeof rendering.then === 'function') rendering.then(resolve, reject);
+  });
+}
+
 // 소리 여러 개를 한 번씩 그린다: 이름 → 그 소리
 // sounds: [이름, write(길)]의 목록. write는 시각 0에 소리를 올린다 / seconds: 가장 긴 소리의 길이
 async function drawBank(rate, seconds, sounds) {
@@ -967,11 +994,7 @@ async function drawBank(rate, seconds, sounds) {
       out.connect(merger, 0, line);
       write({ ctx, dry: out });
     });
-    const drawn = await new Promise((resolve, reject) => {
-      ctx.oncomplete = (event) => resolve(event.renderedBuffer);
-      const rendering = ctx.startRendering(); // 옛 사파리는 약속을 돌려주지 않고 oncomplete만 부른다
-      if (rendering && typeof rendering.then === 'function') rendering.then(resolve, reject);
-    });
+    const drawn = await rendered(ctx);
     group.forEach(([name], line) => {
       // 소리가 끝난 뒤의 빈 꼬리는 잘라 낸다(겹쳐 얹을 때 헛일을 하지 않게).
       const data = drawn.getChannelData(line);
@@ -1041,6 +1064,61 @@ export function bakeTracks(ctx, style) {
 function tracksOf(rig, style) {
   if (!rig.tracks.has(style)) rig.tracks.set(style, bakeTracks(rig.ctx, style).catch(() => null));
   return rig.tracks.get(style);
+}
+
+/* 최후 변론의 북 연타를 미리 만들어 두기 */
+
+const ROLL_STROKE_SECONDS = 0.32; // 북 한 번을 그려 두는 길이(초): 가장 긴 울림이 사라질 때까지
+const ROLL_TAKES = 3; // 채가 닿는 소리는 칠 때마다 조금씩 달라야 한다. 손마다 몇 가지를 그려 두고 돌려 쓴다
+const ROLL_TAIL_SECONDS = 1.2; // 마지막 북과 법정의 울림이 사라질 때까지
+
+/**
+ * 북 연타 한 번을 통째로 만든다(확인용으로도 쓴다). 법정의 울림까지 입힌 소리. 만들 수 없으면 null
+ * 북 한 번씩만 그려 두었다가 악보(rollStrokes)대로 겹쳐 얹고, 마지막에 울림을 한 번 입힌다.
+ */
+export async function bakeRoll(rate, seconds = ROLL_SECONDS) {
+  try {
+    const sounds = [];
+    ROLL_PITCHES.forEach((pitch, hand) => {
+      for (let take = 0; take < ROLL_TAKES; take += 1) sounds.push([`${hand}:${take}`, (rig) => drum(rig, 0, pitch, 1)]);
+    });
+    const bank = await drawBank(rate, ROLL_STROKE_SECONDS, sounds);
+
+    const Offline = globalThis.OfflineAudioContext ?? globalThis.webkitOfflineAudioContext;
+    const frames = Math.ceil((seconds + ROLL_TAIL_SECONDS) * rate);
+    const ctx = new Offline(2, frames, rate);
+    const plain = ctx.createBuffer(1, frames, rate); // 울림을 입히기 전의 북 연타
+    const data = plain.getChannelData(0);
+    for (const [at, hand, power] of rollStrokes(seconds)) {
+      const take = Math.floor(Math.random() * ROLL_TAKES);
+      stamp(data, bank.get(`${hand}:${take}`), Math.round(at * rate), power);
+    }
+
+    const source = ctx.createBufferSource();
+    source.buffer = plain;
+    const amount = ctx.createGain();
+    amount.gain.value = DRUM_WET * HALL_LEVEL;
+    const reverb = ctx.createConvolver();
+    reverb.buffer = hall(ctx);
+    source.connect(ctx.destination);
+    source.connect(amount);
+    amount.connect(reverb);
+    reverb.connect(ctx.destination);
+    source.start(0);
+    return await rendered(ctx);
+  } catch {
+    return null;
+  }
+}
+
+// 북 연타를 미리 만들어 길에 얹어 둔다. 배경 음악의 판을 먼저 만든다(음악이 늦게 시작하지 않게. 북 연타는 재판의 끝에서야 쓰인다).
+function prepareRoll(rig, style) {
+  const first = style === 'off' ? Promise.resolve() : tracksOf(rig, style);
+  first
+    .then(() => bakeRoll(rig.ctx.sampleRate))
+    .then((buffer) => {
+      if (buffer) rig.roll = { seconds: ROLL_SECONDS, buffer };
+    });
 }
 
 // 악단: 곡 하나를 멈출 때까지 되풀이해 연주한다.
@@ -1151,6 +1229,7 @@ export function createSound({ enabled = true, music = 'calm' } = {}) {
       if (rig === null) {
         rig = buildRig(new Context());
         rig.dry.gain.value = on ? 1 : 0;
+        prepareRoll(rig, style);
       }
       const { ctx } = rig;
       // 아직 잠들어 있으면 누를 때마다 다시 깨운다(누르기 시작할 때는 허락하지 않고 손을 뗄 때 허락하는 기기가 있다).
